@@ -2,7 +2,7 @@
 
 # Shared Vault Utils
 
-[![CI](https://github.com/kianenigma/obsidian-shared-vault-utils/actions/workflows/ci.yml/badge.svg)](https://github.com/kianenigma/obsidian-shared-vault-utils/actions/workflows/ci.yml)
+[![CI](https://github.com/vkpagenttt/obsidian-shared-vault-utils/actions/workflows/ci.yml/badge.svg)](https://github.com/vkpagenttt/obsidian-shared-vault-utils/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Keep attachments inside the folders you actually share.** When part of your
