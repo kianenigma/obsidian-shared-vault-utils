@@ -1,5 +1,89 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# obsidian-shared-vault-utils
+# Shared Vault Utils
 
-Created in [T3 Code](https://t3.codes).
+[![CI](https://github.com/kianenigma/obsidian-shared-vault-utils/actions/workflows/ci.yml/badge.svg)](https://github.com/kianenigma/obsidian-shared-vault-utils/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**Keep attachments inside the folders you actually share.** When part of your
+[Obsidian](https://obsidian.md) vault is co-located with someone else (iCloud,
+Syncthing, a shared drive, …), new images and files pasted into those notes
+should land *inside* that shared tree — not in your private vault-wide
+attachment folder.
+
+<p align="center">
+  <img src="docs/settings.svg" alt="Plugin settings listing a Shared/Family folder with an inner vkphomeagent_attachments path and a migrate button" width="640">
+</p>
+
+- **Shared folders in settings.** Add any vault folder that another person can
+  see.
+- **Per-folder attachment path.** Defaults to
+  `{os-username}_{vault-attachment-folder}` inside the shared folder (for
+  example `vkphomeagent_attachments`).
+- **Cheap routing.** The plugin patches Obsidian’s attachment path resolver
+  once. Pastes and drops under a shared note go to the inner folder; everything
+  else uses your normal vault setting. No background vault scans.
+- **One-click migrate.** After a quick index, settings shows how many
+  attachments already sit outside the inner folder and offers to move them
+  (updating links).
+
+## Quick start
+
+1. Install **Shared Vault Utils** (Community plugins / BRAT / copy
+   `main.js` + `manifest.json` into
+   `.obsidian/plugins/shared-vault-utils/`) and enable it.
+2. Open **Settings → Shared Vault Utils → Add folder**.
+3. Enter the vault-relative path of the shared folder (for example
+   `Shared/Family`).
+4. Confirm or edit the inner attachment folder name.
+5. If the migrate button appears, use it to pull existing attachments in.
+
+| Before (private attachments) | After (shared-tree attachments) |
+|:---:|:---:|
+| ![Note in a shared folder still linking to a file beside the note](docs/before.svg) | ![Same note after migration: attachment lives under the inner shared attachment folder](docs/after.svg) |
+
+## How routing works
+
+Obsidian asks `FileManager.getAvailablePathForAttachment(filename, sourcePath)`
+whenever you paste or drop an attachment. This plugin wraps that method:
+
+1. Resolve `sourcePath` (or the active file).
+2. Find the **longest** configured shared-folder prefix that contains it.
+3. If none match → call the original Obsidian implementation (your vault
+   default).
+4. If one matches → ensure `{shared}/{attachmentFolder}/` exists and return a
+   unique path there.
+
+That is intentionally O(number of shared rules) per paste — not a vault walk.
+
+## Development
+
+```bash
+npm install
+npm run build          # typecheck + production bundle → main.js
+npm run test:unit      # vitest
+npm run test:e2e       # wdio + real Obsidian (downloads into .obsidian-cache)
+npm run install-in-vault -- test-vault
+```
+
+The repo includes a `test-vault/` you can open in Obsidian. After
+`install-in-vault`, enable the plugin and add `Shared/Family` as a shared
+folder.
+
+### Obsidian CLI checks
+
+With Obsidian running and CLI enabled (**Settings → General → Command line
+interface**), from `test-vault/`:
+
+```bash
+obsidian plugins:restrict off
+obsidian plugin:reload id=shared-vault-utils
+obsidian eval code="app.fileManager.getAvailablePathForAttachment('x.png','Shared/Family/Trip.md').then(p=>p)"
+# → Shared/Family/vkphomeagent_attachments/x.png
+obsidian eval code="app.fileManager.getAvailablePathForAttachment('x.png','Private/Solo.md').then(p=>p)"
+# → attachments/x.png
+```
+
+## License
+
+MIT

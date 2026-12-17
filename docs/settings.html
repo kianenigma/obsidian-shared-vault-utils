@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Shared Vault Utils — settings</title>
+<style>
+  :root {
+    --bg: #1e1e1e;
+    --bg2: #252525;
+    --border: #333;
+    --text: #dadada;
+    --muted: #999;
+    --accent: #7f6df2;
+    --accent-text: #fff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #111;
+    color: var(--text);
+    padding: 32px;
+  }
+  .window {
+    width: 720px;
+    margin: 0 auto;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 20px 50px rgba(0,0,0,.45);
+  }
+  .titlebar {
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .body { display: flex; min-height: 420px; }
+  .nav {
+    width: 200px;
+    background: var(--bg2);
+    border-right: 1px solid var(--border);
+    padding: 16px 0;
+  }
+  .nav .item { padding: 6px 16px; color: var(--muted); font-size: 13px; }
+  .nav .item.active {
+    color: var(--text);
+    background: rgba(127,109,242,.18);
+    border-left: 2px solid var(--accent);
+  }
+  .content { flex: 1; padding: 20px 24px; }
+  h1 { font-size: 18px; margin: 0 0 8px; font-weight: 600; }
+  .lead { color: var(--muted); font-size: 13px; margin: 0 0 20px; }
+  .row {
+    border-top: 1px solid var(--border);
+    padding: 14px 0;
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: flex-start;
+  }
+  .row h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+  .row p { margin: 0; color: var(--muted); font-size: 12px; max-width: 280px; }
+  .heading {
+    margin: 18px 0 4px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  input {
+    background: #141414;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 5px;
+    padding: 6px 10px;
+    width: 220px;
+    font: inherit;
+  }
+  button {
+    border: none;
+    border-radius: 5px;
+    padding: 6px 12px;
+    font: inherit;
+    cursor: default;
+  }
+  .cta { background: var(--accent); color: var(--accent-text); }
+  .ghost { background: #333; color: var(--text); }
+</style>
+</head>
+<body>
+  <div class="window">
+    <div class="titlebar">Settings — Shared Vault Utils</div>
+    <div class="body">
+      <aside class="nav">
+        <div class="item">Editor</div>
+        <div class="item">Files and links</div>
+        <div class="item">Appearance</div>
+        <div class="item">Hotkeys</div>
+        <div class="item">Community plugins</div>
+        <div class="item active">Shared Vault Utils</div>
+      </aside>
+      <main class="content">
+        <h1>Shared Vault Utils</h1>
+        <p class="lead">Mark folders that are shared with someone else (for example via iCloud). New attachments for notes inside those folders go into an inner attachment folder they can see too.</p>
+        <div class="row">
+          <div>
+            <h2>Add shared folder</h2>
+            <p>Pick a vault folder to treat as shared.</p>
+          </div>
+          <button class="cta">Add folder</button>
+        </div>
+        <div class="heading">Shared/Family</div>
+        <div class="row">
+          <div>
+            <h2>Attachment folder</h2>
+            <p>Relative to the shared folder. Default suggestion: vkphomeagent_attachments</p>
+          </div>
+          <input value="vkphomeagent_attachments" readonly />
+        </div>
+        <div class="row">
+          <div>
+            <h2>Existing attachments</h2>
+            <p>In this folder there are already 1 attachment outside the inner attachment folder.</p>
+          </div>
+          <button class="cta">Migrate 1 attachment</button>
+        </div>
+        <div class="row">
+          <div></div>
+          <button class="ghost">Remove shared folder</button>
+        </div>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

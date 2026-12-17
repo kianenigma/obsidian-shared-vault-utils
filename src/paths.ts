@@ -1,0 +1,205 @@
+/**
+ * Pure path helpers for matching shared folders and building default
+ * attachment folder names. Kept free of Obsidian types so unit tests can run
+ * in Node without mocking the app.
+ */
+
+/** One shared folder and the attachment subfolder used inside it. */
+export interface SharedFolderRule {
+	/** Vault-relative path of the shared folder (no trailing slash). */
+	folderPath: string;
+	/**
+	 * Attachment folder relative to `folderPath`. New attachments for notes
+	 * under the shared folder land here.
+	 */
+	attachmentFolder: string;
+}
+
+export interface SharedVaultSettings {
+	sharedFolders: SharedFolderRule[];
+}
+
+export const DEFAULT_SETTINGS: SharedVaultSettings = {
+	sharedFolders: [],
+};
+
+/** Common markdown extensions we never treat as attachments. */
+const MARKDOWN_EXTENSIONS = new Set(["md", "mdown", "markdown"]);
+
+/**
+ * Normalize a vault-relative folder path: trim, strip leading/trailing
+ * slashes, collapse duplicate separators. Empty string means vault root.
+ */
+export function normalizeFolderPath(path: string): string {
+	return path
+		.trim()
+		.replace(/\\/g, "/")
+		.replace(/\/+/g, "/")
+		.replace(/^\/+/, "")
+		.replace(/\/+$/, "");
+}
+
+/**
+ * True when `filePath` is inside `folderPath` (or is the folder itself).
+ * Matching is path-segment aware so `Share` does not match `Shared/...`.
+ */
+export function isPathInsideFolder(filePath: string, folderPath: string): boolean {
+	const file = normalizeFolderPath(filePath);
+	const folder = normalizeFolderPath(folderPath);
+	if (!folder) return true; // vault root covers everything
+	if (!file) return false;
+	return file === folder || file.startsWith(`${folder}/`);
+}
+
+/**
+ * Pick the most specific (longest) shared-folder rule that covers `notePath`.
+ * Returns null when the note is outside every configured shared folder.
+ */
+export function matchSharedFolder(
+	notePath: string | null | undefined,
+	rules: SharedFolderRule[],
+): SharedFolderRule | null {
+	if (!notePath) return null;
+	let best: SharedFolderRule | null = null;
+	let bestLen = -1;
+	for (const rule of rules) {
+		const folder = normalizeFolderPath(rule.folderPath);
+		if (!folder) continue;
+		if (!isPathInsideFolder(notePath, folder)) continue;
+		if (folder.length > bestLen) {
+			best = {
+				folderPath: folder,
+				attachmentFolder: normalizeFolderPath(rule.attachmentFolder),
+			};
+			bestLen = folder.length;
+		}
+	}
+	return best;
+}
+
+/**
+ * Absolute (vault-relative) destination folder for attachments of a matched rule.
+ */
+export function attachmentFolderAbsolute(rule: SharedFolderRule): string {
+	const folder = normalizeFolderPath(rule.folderPath);
+	const inner = normalizeFolderPath(rule.attachmentFolder);
+	if (!inner) return folder;
+	return `${folder}/${inner}`;
+}
+
+/**
+ * Extract a usable folder basename from Obsidian's `attachmentFolderPath`
+ * setting. Values look like `/attachments`, `./attachments`, or empty
+ * (same folder as the note).
+ */
+export function vaultAttachmentFolderBasename(
+	attachmentFolderPath: string | null | undefined,
+): string {
+	const raw = (attachmentFolderPath ?? "").trim();
+	if (!raw || raw === "./" || raw === ".") return "attachments";
+	const cleaned = normalizeFolderPath(raw.replace(/^\.\//, ""));
+	if (!cleaned) return "attachments";
+	const parts = cleaned.split("/");
+	return parts[parts.length - 1] || "attachments";
+}
+
+/**
+ * Default inner attachment folder: OS username + "_" + vault attachment basename.
+ * Example: user `vkphomeagent`, vault setting `/attachments` → `vkphomeagent_attachments`.
+ */
+export function defaultAttachmentFolderName(
+	username: string,
+	vaultAttachmentFolderPath: string | null | undefined,
+): string {
+	const user = sanitizePathSegment(username) || "user";
+	const base = sanitizePathSegment(
+		vaultAttachmentFolderBasename(vaultAttachmentFolderPath),
+	);
+	return `${user}_${base}`;
+}
+
+/** Strip characters that are illegal in a single path segment. */
+export function sanitizePathSegment(value: string): string {
+	return value
+		.trim()
+		.replace(/[\\/:*?"<>|]+/g, "_")
+		.replace(/\s+/g, "_")
+		.replace(/^_+|_+$/g, "");
+}
+
+/**
+ * Resolve a unique path under `destFolder` for `filename`, given the set of
+ * paths that already exist. Mirrors Obsidian's "Pasted image", "Pasted image 1"
+ * style when collisions happen.
+ */
+export function uniquePathInFolder(
+	destFolder: string,
+	filename: string,
+	existingPaths: Iterable<string>,
+): string {
+	const folder = normalizeFolderPath(destFolder);
+	const existing = new Set(
+		[...existingPaths].map((p) => normalizeFolderPath(p).toLowerCase()),
+	);
+	const lastDot = filename.lastIndexOf(".");
+	const hasExt = lastDot > 0;
+	const basename = hasExt ? filename.slice(0, lastDot) : filename;
+	const ext = hasExt ? filename.slice(lastDot) : "";
+
+	const candidate = (n: number): string => {
+		const name = n === 0 ? `${basename}${ext}` : `${basename} ${n}${ext}`;
+		return folder ? `${folder}/${name}` : name;
+	};
+
+	let n = 0;
+	let path = candidate(0);
+	while (existing.has(path.toLowerCase())) {
+		n += 1;
+		path = candidate(n);
+	}
+	return path;
+}
+
+/** True when a file extension looks like an attachment (not markdown). */
+export function isAttachmentExtension(extension: string): boolean {
+	const ext = extension.toLowerCase().replace(/^\./, "");
+	if (!ext) return false;
+	return !MARKDOWN_EXTENSIONS.has(ext);
+}
+
+/**
+ * Decide whether a vault file path counts as a "migratable attachment" for a
+ * shared folder: it lives under the shared folder, is not markdown, and is
+ * not already inside the configured attachment subfolder.
+ */
+export function isMigratableAttachment(
+	filePath: string,
+	rule: SharedFolderRule,
+): boolean {
+	const folder = normalizeFolderPath(rule.folderPath);
+	const file = normalizeFolderPath(filePath);
+	if (!isPathInsideFolder(file, folder)) return false;
+
+	const lastDot = file.lastIndexOf(".");
+	if (lastDot < 0) return false;
+	const ext = file.slice(lastDot + 1);
+	if (!isAttachmentExtension(ext)) return false;
+
+	const dest = attachmentFolderAbsolute(rule);
+	if (isPathInsideFolder(file, dest)) return false;
+
+	return true;
+}
+
+/**
+ * Best-effort OS username for default folder naming. Works in Electron /
+ * Node; falls back to `"user"` when nothing is available (e.g. some mobile
+ * runtimes).
+ */
+export function detectOsUsername(
+	env: NodeJS.ProcessEnv = typeof process !== "undefined" ? process.env : {},
+): string {
+	const fromEnv = env.USER || env.USERNAME || env.LOGNAME;
+	if (fromEnv && fromEnv.trim()) return fromEnv.trim();
+	return "user";
+}

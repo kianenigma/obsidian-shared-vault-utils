@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Before migration</title>
+<style>
+  body { margin: 0; background: #1e1e1e; color: #ddd; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 24px; }
+  .card { background: #252525; border: 1px solid #333; border-radius: 8px; padding: 16px 18px; width: 420px; }
+  h1 { font: 600 16px/1.3 -apple-system, sans-serif; margin: 0 0 12px; }
+  .path { color: #9ad; font-size: 12px; margin-bottom: 10px; }
+  .tree { color: #bbb; white-space: pre; font-size: 12px; }
+  .hi { color: #f0c674; }
+  .note { margin-top: 14px; padding-top: 12px; border-top: 1px solid #333; font: 13px/1.45 -apple-system, sans-serif; color: #ccc; }
+  .embed { display: inline-block; margin-top: 8px; background: #111; border: 1px dashed #555; padding: 18px 28px; color: #888; border-radius: 4px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="path">Shared/Family/</div>
+    <h1>Trip.md (before)</h1>
+    <div class="tree">Shared/Family/
+├── Trip.md
+└── <span class="hi">beach.png</span>   ← beside the note</div>
+    <div class="note">
+      Photos from the beach:<br>
+      <code>![[beach.png]]</code>
+      <div class="embed">beach.png</div>
+    </div>
+  </div>
+</body>
+</html>
