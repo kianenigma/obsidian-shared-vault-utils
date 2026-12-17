@@ -1,29 +1,48 @@
 #!/usr/bin/env node
 /**
- * Bump version, rebuild, and print release checklist.
- * Usage: node scripts/release.mjs [patch|minor|major]
+ * Bump the plugin version everywhere, commit, and tag.
+ *
+ * Usage: npm run release -- <patch|minor|major|x.y.z>
+ *
+ * Updates package.json, package-lock.json, manifest.json and versions.json,
+ * commits them as "<version>" and creates the tag "<version>" (no "v" prefix,
+ * as Obsidian requires). It does not push; it prints the command to do so.
+ *
+ * Unlike plain `npm version`, this works even when npm lifecycle scripts are
+ * disabled (`ignore-scripts=true`), which would otherwise skip the manifest.
  */
-import { spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-const bump = process.argv[2] ?? "patch";
-if (!["patch", "minor", "major"].includes(bump)) {
-	console.error("Usage: node scripts/release.mjs [patch|minor|major]");
+const bump = process.argv[2];
+if (!bump) {
+	console.error("Usage: npm run release -- <patch|minor|major|x.y.z>");
 	process.exit(2);
 }
 
-const run = (cmd, args) => {
-	const r = spawnSync(cmd, args, { stdio: "inherit" });
-	if (r.status !== 0) process.exit(r.status ?? 1);
-};
+const run = (cmd, args, opts = {}) =>
+	execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], ...opts }).trim();
 
-run("npm", ["version", bump, "--no-git-tag-version"]);
-run("npm", ["run", "build"]);
+if (run("git", ["status", "--porcelain"]) !== "") {
+	console.error("Working tree is not clean. Commit or stash your changes first.");
+	process.exit(1);
+}
 
+// Let npm compute and write the new version (package.json + lockfile) only.
+run("npm", ["version", bump, "--no-git-tag-version", "--ignore-scripts"]);
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
-console.log(`
-Release ${version} ready.
-- Commit manifest.json, versions.json, package.json, package-lock.json
-- Tag v${version} and push
-- Attach main.js + manifest.json to the GitHub release
-`);
+
+run("node", ["version-bump.mjs"], { env: { ...process.env, npm_package_version: version } });
+run("node", ["scripts/check-versions.mjs"]);
+
+const message = `${version}
+
+Co-authored-by: Kian Paimani <5588131+kianenigma@users.noreply.github.com>
+`;
+
+run("git", ["add", "package.json", "package-lock.json", "manifest.json", "versions.json"]);
+run("git", ["commit", "-m", message]);
+run("git", ["tag", "-a", version, "-m", version]);
+
+const branch = run("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
+console.log(`\n✓ Committed and tagged ${version}. To publish:\n\n  git push origin ${branch} ${version}\n`);

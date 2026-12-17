@@ -12,7 +12,7 @@ should land *inside* that shared tree — not in your private vault-wide
 attachment folder.
 
 <p align="center">
-  <img src="docs/settings.svg" alt="Plugin settings listing a Shared/Family folder with an inner vkphomeagent_attachments path and a migrate button" width="640">
+  <img src="docs/settings.png" alt="Plugin settings listing a Shared/Family folder with an inner vkphomeagent_attachments path and a Migrate button" width="640">
 </p>
 
 - **Shared folders in settings.** Add any vault folder that another person can
@@ -38,9 +38,13 @@ attachment folder.
 4. Confirm or edit the inner attachment folder name.
 5. If the migrate button appears, use it to pull existing attachments in.
 
-| Before (private attachments) | After (shared-tree attachments) |
+| Before | After |
 |:---:|:---:|
-| ![Note in a shared folder still linking to a file beside the note](docs/before.svg) | ![Same note after migration: attachment lives under the inner shared attachment folder](docs/after.svg) |
+| ![Attachment beside the note in the shared folder](docs/before.png) | ![Attachment moved under vkphomeagent_attachments with updated wikilink](docs/after.png) |
+
+<p align="center">
+  <img src="docs/routing.png" alt="Shared notes resolve into the inner attachment folder; private notes keep the vault default" width="560">
+</p>
 
 ## How routing works
 
@@ -61,6 +65,7 @@ That is intentionally O(number of shared rules) per paste — not a vault walk.
 ```bash
 npm install
 npm run build          # typecheck + production bundle → main.js
+npm run check-versions # package.json / manifest.json / versions.json in sync
 npm run test:unit      # vitest
 npm run test:e2e       # wdio + real Obsidian (downloads into .obsidian-cache)
 npm run install-in-vault -- test-vault
@@ -69,6 +74,19 @@ npm run install-in-vault -- test-vault
 The repo includes a `test-vault/` you can open in Obsidian. After
 `install-in-vault`, enable the plugin and add `Shared/Family` as a shared
 folder.
+
+### Publish a release
+
+Same flow as [obsidian-done-task](https://github.com/kianenigma/obsidian-done-task):
+
+```bash
+npm run release -- patch   # bumps package/manifest/versions, commits, tags
+git push origin main 0.1.1 # tag name = version, no "v" prefix
+```
+
+Pushing the tag runs `.github/workflows/release.yml`, which builds and opens a
+**draft** GitHub release with `main.js` + `manifest.json` attached (what
+Obsidian / BRAT download).
 
 ### Obsidian CLI checks
 

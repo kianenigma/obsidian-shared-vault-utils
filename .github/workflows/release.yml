@@ -1,0 +1,38 @@
+name: Release
+
+# Push a tag that exactly matches manifest.json's "version" (no "v" prefix).
+# `npm run release -- patch` bumps every version file, commits and tags; then
+# `git push origin main <version>`. This builds the plugin and opens a draft
+# GitHub release with the files Obsidian downloads.
+on:
+  push:
+    tags:
+      - "*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check tag matches package.json, manifest.json and versions.json
+        run: node scripts/check-versions.mjs "$GITHUB_REF_NAME"
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test:unit
+      - run: npm run build
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --draft \
+            --generate-notes \
+            main.js manifest.json
