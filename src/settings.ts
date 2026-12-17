@@ -153,10 +153,6 @@ class MigratableAttachmentsModal extends Modal {
 		const list = contentEl.createEl("ul", {
 			cls: "shared-vault-utils-attachment-list",
 		});
-		list.style.maxHeight = "50vh";
-		list.style.overflow = "auto";
-		list.style.paddingLeft = "1.25em";
-		list.style.margin = "0.75em 0";
 		for (const path of this.paths) {
 			list.createEl("li", { text: path });
 		}
@@ -190,9 +186,9 @@ function existingAttachmentsDescription(
 				? "1 attachment outside the inner folder (or linked from notes in this shared folder):"
 				: `${n} attachments outside the inner folder (or linked from notes in this shared folder):`,
 		);
-		const list = f.createEl("ul");
-		list.style.margin = "0.4em 0 0";
-		list.style.paddingLeft = "1.25em";
+		const list = f.createEl("ul", {
+			cls: "shared-vault-utils-attachment-examples",
+		});
 		for (const path of paths.slice(0, exampleLimit)) {
 			list.createEl("li").createEl("code", { text: path });
 		}
