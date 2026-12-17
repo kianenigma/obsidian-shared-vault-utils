@@ -270,6 +270,43 @@ export function isSharedInnerAttachment(
 }
 
 /**
+ * Decide whether a newly created vault file should be auto-relocated into a
+ * shared inner attachment folder.
+ *
+ * Used as a safety net for entry points that bypass the path resolvers
+ * (file-explorer drops into the shared tree, downloads into the vault-default
+ * attachment folder while a shared note is active, etc.).
+ *
+ * Returns the matching rule when relocation should happen, otherwise null.
+ */
+export function ruleForAutoRelocateOnCreate(
+	filePath: string,
+	activeNotePath: string | null | undefined,
+	rules: SharedFolderRule[],
+	vaultDefaultAttachmentFolder: string,
+): SharedFolderRule | null {
+	const rule = matchSharedFolder(activeNotePath, rules);
+	if (!rule) return null;
+
+	const file = normalizeFolderPath(filePath);
+	const lastDot = file.lastIndexOf(".");
+	if (lastDot < 0) return null;
+	if (!isAttachmentExtension(file.slice(lastDot + 1))) return null;
+
+	const dest = attachmentFolderAbsolute(rule);
+	if (isPathInsideFolder(file, dest)) return null;
+
+	const vaultDefault = normalizeFolderPath(vaultDefaultAttachmentFolder);
+	const inVaultDefault =
+		!!vaultDefault &&
+		(file === vaultDefault || file.startsWith(`${vaultDefault}/`));
+	const inSharedTree = isPathInsideFolder(file, rule.folderPath);
+
+	if (!inVaultDefault && !inSharedTree) return null;
+	return rule;
+}
+
+/**
  * Best-effort OS username for default folder naming. Works in Electron /
  * Node; falls back to `"user"` when nothing is available (e.g. some mobile
  * runtimes).

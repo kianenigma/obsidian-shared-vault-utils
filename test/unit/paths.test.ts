@@ -10,6 +10,7 @@ import {
 	matchSharedFolder,
 	normalizeFolderPath,
 	resolveVaultDefaultAttachmentFolder,
+	ruleForAutoRelocateOnCreate,
 	shouldMigrateAttachment,
 	uniquePathInFolder,
 	vaultAttachmentFolderBasename,
@@ -147,6 +148,54 @@ describe("isMigratableAttachment / shouldMigrateAttachment", () => {
 			),
 		).toBe(true);
 		expect(isSharedInnerAttachment("Shared/Family/beach.png", rule)).toBe(false);
+	});
+});
+
+describe("ruleForAutoRelocateOnCreate", () => {
+	const rules = [
+		{ folderPath: "Shared/Family", attachmentFolder: "vkphomeagent_attachments" },
+	];
+
+	it("relocates vault-default attachments while a shared note is active", () => {
+		const hit = ruleForAutoRelocateOnCreate(
+			"attachments/drop.png",
+			"Shared/Family/Trip.md",
+			rules,
+			"attachments",
+		);
+		expect(hit?.folderPath).toBe("Shared/Family");
+	});
+
+	it("relocates files dropped into the shared tree outside the inner folder", () => {
+		const hit = ruleForAutoRelocateOnCreate(
+			"Shared/Family/drop.png",
+			"Shared/Family/Trip.md",
+			rules,
+			"attachments",
+		);
+		expect(hit?.folderPath).toBe("Shared/Family");
+	});
+
+	it("ignores files already in the inner folder", () => {
+		expect(
+			ruleForAutoRelocateOnCreate(
+				"Shared/Family/vkphomeagent_attachments/ok.png",
+				"Shared/Family/Trip.md",
+				rules,
+				"attachments",
+			),
+		).toBeNull();
+	});
+
+	it("ignores creates when the active note is not shared", () => {
+		expect(
+			ruleForAutoRelocateOnCreate(
+				"attachments/drop.png",
+				"Private/Solo.md",
+				rules,
+				"attachments",
+			),
+		).toBeNull();
 	});
 });
 

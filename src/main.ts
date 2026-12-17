@@ -1,6 +1,7 @@
 import {
 	Notice,
 	Plugin,
+	TAbstractFile,
 	TFile,
 	TFolder,
 	normalizePath,
@@ -11,10 +12,12 @@ import { planMergeBack, planMigration, rewriteLinksForMove } from "./migrate";
 import {
 	DEFAULT_SETTINGS,
 	attachmentFolderAbsolute,
+	isAttachmentExtension,
 	isPathInsideFolder,
 	matchSharedFolder,
 	normalizeFolderPath,
 	resolveVaultDefaultAttachmentFolder,
+	ruleForAutoRelocateOnCreate,
 	splitFilename,
 	uniquePathInFolder,
 	type SharedFolderRule,
@@ -34,6 +37,12 @@ type GetAvailablePathForAttachments = (
 	file: TFile | null,
 ) => Promise<string>;
 
+type SaveAttachment = (
+	filename: string,
+	extension: string,
+	data: ArrayBuffer,
+) => Promise<TFile>;
+
 export default class SharedVaultUtilsPlugin extends Plugin {
 	settings: SharedVaultSettings = { ...DEFAULT_SETTINGS, sharedFolders: [] };
 
@@ -43,10 +52,18 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 	private originalGetAvailablePathForAttachments:
 		| GetAvailablePathForAttachments
 		| null = null;
+	private originalSaveAttachment: SaveAttachment | null = null;
+
+	/**
+	 * Paths we are currently creating/moving ourselves. The create safety net
+	 * must ignore these to avoid feedback loops.
+	 */
+	private readonly selfManagedPaths = new Set<string>();
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
-		this.patchAttachmentPathResolvers();
+		this.patchAttachmentEntryPoints();
+		this.registerEvent(this.app.vault.on("create", (f) => this.onVaultCreate(f)));
 		this.addSettingTab(new SharedVaultSettingTab(this.app, this));
 
 		this.addCommand({
@@ -70,17 +87,25 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 	}
 
 	onunload(): void {
-		this.restoreAttachmentPathResolvers();
+		this.restoreAttachmentEntryPoints();
 	}
 
-	// ----------------------------------------------------------- attachment patch
+	// ---------------------------------------------------- attachment entry points
 
 	/**
-	 * Intercept both the public FileManager helper and the internal Vault method
-	 * that Obsidian paste/drop actually calls (`app.saveAttachment` →
-	 * `vault.getAvailablePathForAttachments`). FileManager alone is not enough.
+	 * Cover every Obsidian path that resolves "where should this new attachment
+	 * go?" before the file is written:
+	 *
+	 * 1. `vault.getAvailablePathForAttachments` — used by `app.saveAttachment`
+	 *    (paste) and editor drag-drop into a note.
+	 * 2. `fileManager.getAvailablePathForAttachment` — public helper other
+	 *    plugins / commands call.
+	 * 3. `app.saveAttachment` — belt-and-suspenders wrapper around (1).
+	 *
+	 * Entry points that *bypass* path resolution (file-explorer drop into a
+	 * folder, OS download into the vault) are handled by {@link onVaultCreate}.
 	 */
-	private patchAttachmentPathResolvers(): void {
+	private patchAttachmentEntryPoints(): void {
 		const fm = this.app.fileManager;
 		this.originalGetAvailablePathForAttachment =
 			fm.getAvailablePathForAttachment.bind(fm);
@@ -122,9 +147,32 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 			const fullName = extension ? `${filename}.${extension}` : filename;
 			return this.resolveSharedAttachmentPath(fullName, rule);
 		};
+
+		const appAny = this.app as App & { saveAttachment?: SaveAttachment };
+		if (typeof appAny.saveAttachment === "function") {
+			this.originalSaveAttachment = appAny.saveAttachment.bind(this.app);
+			appAny.saveAttachment = async (filename, extension, data) => {
+				const active = this.app.workspace.getActiveFile();
+				const rule = matchSharedFolder(
+					active?.path,
+					this.settings.sharedFolders,
+				);
+				if (!rule) {
+					return this.originalSaveAttachment!(filename, extension, data);
+				}
+				const fullName = extension ? `${filename}.${extension}` : filename;
+				const path = await this.resolveSharedAttachmentPath(fullName, rule);
+				this.markSelfManaged(path);
+				try {
+					return await this.app.vault.createBinary(path, data);
+				} finally {
+					this.clearSelfManaged(path);
+				}
+			};
+		}
 	}
 
-	private restoreAttachmentPathResolvers(): void {
+	private restoreAttachmentEntryPoints(): void {
 		if (this.originalGetAvailablePathForAttachment) {
 			this.app.fileManager.getAvailablePathForAttachment =
 				this.originalGetAvailablePathForAttachment;
@@ -137,6 +185,66 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 			vault.getAvailablePathForAttachments =
 				this.originalGetAvailablePathForAttachments;
 			this.originalGetAvailablePathForAttachments = null;
+		}
+		if (this.originalSaveAttachment) {
+			(this.app as App & { saveAttachment?: SaveAttachment }).saveAttachment =
+				this.originalSaveAttachment;
+			this.originalSaveAttachment = null;
+		}
+	}
+
+	/**
+	 * Safety net for attachment entry points that write a file without asking
+	 * the path resolvers (file-explorer drop into the shared tree, OS/share
+	 * download into the vault-default attachment folder while a shared note is
+	 * focused). Relocates the file into the shared inner folder and rewrites
+	 * links.
+	 */
+	private onVaultCreate(file: TAbstractFile): void {
+		if (!(file instanceof TFile)) return;
+		if (this.selfManagedPaths.has(file.path)) return;
+		if (!isAttachmentExtension(file.extension)) return;
+
+		const active = this.app.workspace.getActiveFile();
+		const vaultDefault = resolveVaultDefaultAttachmentFolder(
+			readVaultAttachmentFolderPath(this.app),
+			null,
+		);
+		const rule = ruleForAutoRelocateOnCreate(
+			file.path,
+			active?.path,
+			this.settings.sharedFolders,
+			vaultDefault || "attachments",
+		);
+		if (!rule) return;
+
+		void this.relocateCreatedAttachment(file, rule);
+	}
+
+	private async relocateCreatedAttachment(
+		file: TFile,
+		rule: SharedFolderRule,
+	): Promise<void> {
+		try {
+			const destFolder = attachmentFolderAbsolute(rule);
+			await ensureFolder(this.app, destFolder);
+			const existing = this.app.vault.getFiles().map((f) => f.path);
+			const to = uniquePathInFolder(destFolder, file.name, existing);
+			if (to === file.path) return;
+
+			this.markSelfManaged(to);
+			try {
+				await this.rewriteReferencingNotes(file.path, to);
+				await this.app.fileManager.renameFile(file, to);
+			} finally {
+				this.clearSelfManaged(to);
+			}
+		} catch (err) {
+			console.error(
+				"[shared-vault-utils] auto-relocate failed",
+				file.path,
+				err,
+			);
 		}
 	}
 
@@ -157,6 +265,14 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 			.filter((p) => p.startsWith(`${destFolder}/`) || p === destFolder);
 
 		return uniquePathInFolder(destFolder, filename, existing);
+	}
+
+	private markSelfManaged(path: string): void {
+		this.selfManagedPaths.add(normalizeFolderPath(path));
+	}
+
+	private clearSelfManaged(path: string): void {
+		this.selfManagedPaths.delete(normalizeFolderPath(path));
 	}
 
 	// --------------------------------------------------------------- settings io
@@ -306,8 +422,13 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 					? to.slice(0, to.lastIndexOf("/"))
 					: "";
 				if (parent) await ensureFolder(this.app, parent);
-				await this.rewriteReferencingNotes(from, to);
-				await this.app.fileManager.renameFile(file, to);
+				this.markSelfManaged(to);
+				try {
+					await this.rewriteReferencingNotes(from, to);
+					await this.app.fileManager.renameFile(file, to);
+				} finally {
+					this.clearSelfManaged(to);
+				}
 				moved += 1;
 			} catch (err) {
 				console.error("[shared-vault-utils] failed to migrate", from, "→", to, err);
@@ -368,5 +489,4 @@ async function ensureFolder(app: App, folderPath: string): Promise<TFolder | nul
 	return folder;
 }
 
-// Re-export for tests / settings that may need splitFilename through the plugin surface.
 export { splitFilename };

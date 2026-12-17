@@ -1,8 +1,8 @@
 # Shared Vault Utils — agent notes
 
-This file documents the **user journeys** and invariants later agents must
-double-check before changing behavior. Prefer extending these journeys over
-inventing parallel ones.
+This file documents the **user journeys**, **attachment entry points**, and
+invariants later agents must double-check before changing behavior. Prefer
+extending these journeys over inventing parallel ones.
 
 ## Product intent
 
@@ -11,10 +11,22 @@ Attachments for notes **inside** those shared folders must land in an **inner**
 attachment folder under the shared tree, so the other person can see them.
 Everything else keeps Obsidian’s vault-default attachment setting.
 
-## Critical implementation fact (do not regress)
+## Attachment entry points (must all work)
 
-Obsidian paste/drop does **not** call `FileManager.getAvailablePathForAttachment`
-first. The real path is:
+Obsidian can introduce an attachment in several ways. Cover each:
+
+| Entry point | How users trigger it | Obsidian mechanism | Our coverage |
+|-------------|----------------------|--------------------|--------------|
+| **Paste** into editor | Cmd/Ctrl-V image/file | `app.saveAttachment` → `vault.getAvailablePathForAttachments` → `createBinary` | Patch vault resolver **and** `app.saveAttachment` |
+| **Drag-drop into editor** | Drop OS file onto open note | Same path resolver as paste (then embed) | Patch vault resolver |
+| **Plugin / command helper** | Other plugins, “download attachment”, etc. | `fileManager.getAvailablePathForAttachment` | Patch FileManager helper |
+| **File-explorer / Finder drop into vault folder** | Drop into `attachments/` or into `Shared/Family/` in the sidebar / OS | Direct `vault.create` / `createBinary` — **no** path resolver | `vault.on("create")` safety net auto-relocates when a shared note is active |
+| **Manual move afterward** | User drags file out of the inner folder | N/A | **Migrate** indexes linked + in-tree attachments |
+
+### Critical implementation fact (do not regress)
+
+Paste/drop does **not** call `FileManager.getAvailablePathForAttachment` first.
+The real path is:
 
 ```
 app.saveAttachment(basename, ext, bytes)
@@ -23,8 +35,11 @@ app.saveAttachment(basename, ext, bytes)
 ```
 
 `FileManager.getAvailablePathForAttachment` is a public helper some plugins use.
-**Both** must be patched. Patching FileManager alone looks fine in unit/API
-tests and still fails for real pastes (regression that shipped once).
+Patching FileManager alone looks fine in unit/API tests and still fails for
+real pastes (regression that shipped once).
+
+The create safety net is the backstop for anything that writes a file without
+asking those resolvers.
 
 Verify with Obsidian CLI from `test-vault/`:
 
@@ -32,6 +47,9 @@ Verify with Obsidian CLI from `test-vault/`:
 obsidian open path="Shared/Family/Trip.md"
 obsidian eval code="(async()=>{const n=app.vault.getAbstractFileByPath('Shared/Family/Trip.md'); return app.vault.getAvailablePathForAttachments('Pasted image','png',n)})()"
 # expect: Shared/Family/vkphomeagent_attachments/Pasted image.png
+
+obsidian eval code="(async()=>{const b=new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,2,0,0,0,144,119,83,222,0,0,0,12,73,68,65,84,8,215,99,248,207,192,0,0,0,3,0,1,0,5,254,212,239,0,0,0,0,73,69,78,68,174,66,96,130]).buffer; await app.workspace.getLeaf(false).openFile(app.vault.getAbstractFileByPath('Shared/Family/Trip.md')); return (await app.saveAttachment('cli-save','png',b)).path})()"
+# expect: Shared/Family/vkphomeagent_attachments/cli-save.png
 ```
 
 ## User journeys
@@ -48,16 +66,16 @@ obsidian eval code="(async()=>{const n=app.vault.getAbstractFileByPath('Shared/F
 
 **Check:** `data.json` gains `{ folderPath, attachmentFolder }`.
 
-### UJ2 — New attachment in a shared note
+### UJ2 — New attachment in a shared note (paste / editor drop / saveAttachment)
 
 1. Open a note under a configured shared folder.
-2. Paste or drop an image/file.
+2. Paste, drag-drop into the editor, or any code path using `saveAttachment` /
+   the vault attachment resolver.
 3. File is created under `{shared}/{attachmentFolder}/…`.
 4. Markdown embed/link points at that path.
 
-**Check (automated):** e2e `routes vault.getAvailablePathForAttachments`.  
-**Check (manual/CLI):** call `vault.getAvailablePathForAttachments` with the note
-as the third argument; must **not** return the vault-default `attachments/…`.
+**Check (automated):** e2e cases for vault resolver, FileManager, and
+`app.saveAttachment`.
 
 ### UJ3 — New attachment outside shared folders
 
@@ -65,9 +83,16 @@ as the third argument; must **not** return the vault-default `attachments/…`.
 2. Paste/drop.
 3. File uses Obsidian’s normal attachment setting unchanged.
 
-**Check:** e2e `leaves non-shared notes on the vault default attachment path`.
+### UJ4 — Bypass write into vault-default / shared tree (create safety net)
 
-### UJ4 — Migrate existing attachments into the shared inner folder
+1. Shared note is active.
+2. A new attachment file appears in the vault-default attachment folder **or**
+   under the shared folder outside the inner folder (e.g. file-explorer drop).
+3. Plugin auto-moves it into the inner attachment folder and rewrites links.
+
+**Check (automated):** e2e `auto-relocates a file created in the vault-default folder`.
+
+### UJ5 — Migrate existing attachments into the shared inner folder
 
 Settings shows a count and **Migrate N attachments** when either:
 
@@ -76,18 +101,13 @@ Settings shows a count and **Migrate N attachments** when either:
 - An attachment is **linked from a note in the shared folder** but currently
   lives elsewhere (especially the vault-default `attachments/` folder).
 
-This second case covers:
+This second case covers pastes that happened before routing worked, and manual
+moves from the shared inner folder back to the vault default folder.
 
-- Pastes that happened before the plugin worked / while it was disabled.
-- Manual moves from the shared inner folder back to the vault default folder.
+**Check:** after moving a linked image back to `attachments/`, reopening
+settings must show Migrate again.
 
-Migrate moves files into the inner folder and rewrites links.
-
-**Check:** after moving `beach.png` from
-`Shared/Family/vkphomeagent_attachments/` to `attachments/` while
-`Trip.md` still embeds it, reopening settings must show Migrate again.
-
-### UJ5 — Remove (unshare) a folder
+### UJ6 — Remove (unshare) a folder
 
 1. Settings → **Remove shared folder**.
 2. Modal asks to confirm.
@@ -96,12 +116,14 @@ Migrate moves files into the inner folder and rewrites links.
    - **Remove, leave attachments where they are**.
 4. After remove, new pastes in that folder use the vault default again.
 
-**Check:** `countSharedInnerAttachments` drives the merge-back option; merge uses
-`planMergeBack` → vault default folder from `attachmentFolderPath`.
-
-### UJ6 — Nested shared folders
+### UJ7 — Nested shared folders
 
 Longest matching `folderPath` prefix wins (path-segment aware).
+
+### UJ8 — Mobile (deferred)
+
+Paste / share-sheet / Files-app drops on iOS/Android. Desktop coverage above is
+the source of truth; mobile must be verified separately (see GitHub issue).
 
 ## Test vault layout (keep this demonstrative)
 
@@ -109,13 +131,13 @@ Longest matching `folderPath` prefix wins (path-segment aware).
 test-vault/
   attachments/                 # vault-default attachment folder
     private-demo.png           # demo file for non-shared notes
-    (may also hold mis-routed / manually moved shared attachments)
+    beach.png / misrouted-*.png  # linked from shared notes → Migrate demos
   Private/
     Solo.md                    # embeds private-demo.png — NOT shared
   Shared/
     Family/                    # configured as shared
-      Trip.md                  # embeds beach.png (+ any paste demos)
-      beach.png                # OR under vkphomeagent_attachments/ after migrate
+      Trip.md
+      local-orphan.png         # beside the note → Migrate / create-net demo
       vkphomeagent_attachments/
 ```
 
