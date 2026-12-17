@@ -104,6 +104,35 @@ export function vaultAttachmentFolderBasename(
 }
 
 /**
+ * Resolve the vault-relative folder Obsidian would use as the default
+ * attachment destination for a note, given the vault's attachmentFolderPath
+ * setting (`/attachments`, `./foo`, `.`, …).
+ */
+export function resolveVaultDefaultAttachmentFolder(
+	attachmentFolderPath: string | null | undefined,
+	notePath: string | null | undefined,
+): string {
+	const raw = (attachmentFolderPath ?? "").trim();
+	const noteDir = notePath
+		? normalizeFolderPath(notePath).includes("/")
+			? normalizeFolderPath(notePath).slice(
+					0,
+					normalizeFolderPath(notePath).lastIndexOf("/"),
+				)
+			: ""
+		: "";
+
+	if (!raw || raw === "." || raw === "./") {
+		return noteDir;
+	}
+	if (raw.startsWith("./")) {
+		const rel = normalizeFolderPath(raw.slice(2));
+		return noteDir ? (rel ? `${noteDir}/${rel}` : noteDir) : rel;
+	}
+	return normalizeFolderPath(raw.replace(/^\//, ""));
+}
+
+/**
  * Default inner attachment folder: OS username + "_" + vault attachment basename.
  * Example: user `vkphomeagent`, vault setting `/attachments` → `vkphomeagent_attachments`.
  */
@@ -160,6 +189,16 @@ export function uniquePathInFolder(
 	return path;
 }
 
+/** Split `name.ext` into basename + extension (no leading dot on ext). */
+export function splitFilename(filename: string): { basename: string; extension: string } {
+	const lastDot = filename.lastIndexOf(".");
+	if (lastDot <= 0) return { basename: filename, extension: "" };
+	return {
+		basename: filename.slice(0, lastDot),
+		extension: filename.slice(lastDot + 1),
+	};
+}
+
 /** True when a file extension looks like an attachment (not markdown). */
 export function isAttachmentExtension(extension: string): boolean {
 	const ext = extension.toLowerCase().replace(/^\./, "");
@@ -169,7 +208,7 @@ export function isAttachmentExtension(extension: string): boolean {
 
 /**
  * Decide whether a vault file path counts as a "migratable attachment" for a
- * shared folder: it lives under the shared folder, is not markdown, and is
+ * shared folder by location alone: under the shared folder, not markdown, and
  * not already inside the configured attachment subfolder.
  */
 export function isMigratableAttachment(
@@ -189,6 +228,45 @@ export function isMigratableAttachment(
 	if (isPathInsideFolder(file, dest)) return false;
 
 	return true;
+}
+
+/**
+ * True when an attachment should be pulled into the shared attachment folder:
+ * either it sits under the shared folder outside the inner folder, or it is
+ * linked from a shared note and currently lives elsewhere (e.g. the vault
+ * default `attachments/` folder after a manual move).
+ */
+export function shouldMigrateAttachment(
+	filePath: string,
+	rule: SharedFolderRule,
+	linkedFromSharedNote: boolean,
+): boolean {
+	const file = normalizeFolderPath(filePath);
+	const lastDot = file.lastIndexOf(".");
+	if (lastDot < 0) return false;
+	if (!isAttachmentExtension(file.slice(lastDot + 1))) return false;
+
+	const dest = attachmentFolderAbsolute(rule);
+	if (isPathInsideFolder(file, dest)) return false;
+
+	if (isMigratableAttachment(file, rule)) return true;
+	return linkedFromSharedNote;
+}
+
+/**
+ * Attachments currently inside the shared inner folder (candidates to merge
+ * back to the vault default when unsharing).
+ */
+export function isSharedInnerAttachment(
+	filePath: string,
+	rule: SharedFolderRule,
+): boolean {
+	const file = normalizeFolderPath(filePath);
+	const dest = attachmentFolderAbsolute(rule);
+	if (!isPathInsideFolder(file, dest) || file === dest) return false;
+	const lastDot = file.lastIndexOf(".");
+	if (lastDot < 0) return false;
+	return isAttachmentExtension(file.slice(lastDot + 1));
 }
 
 /**

@@ -1,13 +1,14 @@
 /**
- * Pure migration planning: given a list of vault file paths and a shared-folder
- * rule, produce the move plan. Obsidian I/O stays in main.ts so this stays
+ * Pure migration planning: given vault file paths / link evidence and a shared
+ * folder rule, produce move plans. Obsidian I/O stays in main.ts so this stays
  * unit-testable.
  */
 
 import {
 	attachmentFolderAbsolute,
-	isMigratableAttachment,
+	isSharedInnerAttachment,
 	normalizeFolderPath,
+	shouldMigrateAttachment,
 	uniquePathInFolder,
 	type SharedFolderRule,
 } from "./paths";
@@ -24,20 +25,56 @@ export interface MigrationPlan {
 }
 
 /**
- * Build a conflict-free move plan for every migratable attachment under the
- * shared folder. Destination names are uniquified against both existing vault
- * paths and earlier moves in the same plan.
+ * Build a conflict-free move plan into the shared inner attachment folder.
+ *
+ * `linkedAttachmentPaths` are vault paths of attachments referenced by notes
+ * inside the shared folder (resolved via the metadata cache). That catches
+ * files that live in the vault-default `attachments/` folder after a paste
+ * bypass or a manual move — not only files physically under the shared tree.
  */
 export function planMigration(
 	allFilePaths: string[],
 	rule: SharedFolderRule,
+	linkedAttachmentPaths: Iterable<string> = [],
 ): MigrationPlan {
 	const destFolder = attachmentFolderAbsolute(rule);
+	const existing = new Set(allFilePaths.map((p) => normalizeFolderPath(p)));
+	const linked = new Set(
+		[...linkedAttachmentPaths].map((p) => normalizeFolderPath(p)),
+	);
+	const moves: MigrationMove[] = [];
+
+	const candidates = allFilePaths
+		.filter((p) => shouldMigrateAttachment(p, rule, linked.has(normalizeFolderPath(p))))
+		.sort((a, b) => a.localeCompare(b));
+
+	for (const from of candidates) {
+		const filename = from.includes("/")
+			? from.slice(from.lastIndexOf("/") + 1)
+			: from;
+		const to = uniquePathInFolder(destFolder, filename, existing);
+		existing.add(to);
+		moves.push({ from, to });
+	}
+
+	return { moves, count: moves.length };
+}
+
+/**
+ * Plan moves from the shared inner attachment folder back into the vault's
+ * default attachment folder (used when unsharing a folder).
+ */
+export function planMergeBack(
+	allFilePaths: string[],
+	rule: SharedFolderRule,
+	vaultDefaultAttachmentFolder: string,
+): MigrationPlan {
+	const destFolder = normalizeFolderPath(vaultDefaultAttachmentFolder);
 	const existing = new Set(allFilePaths.map((p) => normalizeFolderPath(p)));
 	const moves: MigrationMove[] = [];
 
 	const candidates = allFilePaths
-		.filter((p) => isMigratableAttachment(p, rule))
+		.filter((p) => isSharedInnerAttachment(p, rule))
 		.sort((a, b) => a.localeCompare(b));
 
 	for (const from of candidates) {
@@ -83,8 +120,6 @@ export function rewriteLinksForMove(
 		(match, open: string, target: string, hash: string, alias: string, close: string) => {
 			const cleaned = normalizeFolderPath(target.trim());
 			if (!candidates.has(cleaned) && cleaned !== fromName) return match;
-			// Prefer keeping a bare filename when the destination is unique-looking;
-			// otherwise use a path relative to the note.
 			const newTarget = toRelative.includes("/") ? toRelative : basename(toNorm);
 			return `${open}${newTarget}${hash}${alias}${close}`;
 		},

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { planMigration, rewriteLinksForMove } from "../../src/migrate";
+import { planMergeBack, planMigration, rewriteLinksForMove } from "../../src/migrate";
 
 const rule = {
 	folderPath: "Shared/Family",
@@ -33,6 +33,24 @@ describe("planMigration", () => {
 		]);
 	});
 
+	it("includes vault-default attachments linked from shared notes", () => {
+		const plan = planMigration(
+			[
+				"Shared/Family/Trip.md",
+				"attachments/beach.png",
+				"attachments/unrelated.png",
+			],
+			rule,
+			["attachments/beach.png"],
+		);
+		expect(plan.moves).toEqual([
+			{
+				from: "attachments/beach.png",
+				to: "Shared/Family/vkphomeagent_attachments/beach.png",
+			},
+		]);
+	});
+
 	it("dedupes against an existing destination file", () => {
 		const plan = planMigration(
 			[
@@ -45,6 +63,26 @@ describe("planMigration", () => {
 			{
 				from: "Shared/Family/old.png",
 				to: "Shared/Family/vkphomeagent_attachments/old 1.png",
+			},
+		]);
+	});
+});
+
+describe("planMergeBack", () => {
+	it("moves shared-inner attachments to the vault default folder", () => {
+		const plan = planMergeBack(
+			[
+				"Shared/Family/Trip.md",
+				"Shared/Family/vkphomeagent_attachments/beach.png",
+				"attachments/keep.png",
+			],
+			rule,
+			"attachments",
+		);
+		expect(plan.moves).toEqual([
+			{
+				from: "Shared/Family/vkphomeagent_attachments/beach.png",
+				to: "attachments/beach.png",
 			},
 		]);
 	});

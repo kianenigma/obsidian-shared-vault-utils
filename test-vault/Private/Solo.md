@@ -1,4 +1,8 @@
 # Private note
 
-Attachments for this note should stay in the vault default `attachments/`
-folder — it is outside any shared folder.
+This note is **outside** any shared folder. Its attachment lives in the vault
+default folder:
+
+![[private-demo.png]]
+
+New pastes here should keep using `attachments/`.

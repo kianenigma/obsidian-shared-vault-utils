@@ -1,5 +1,6 @@
 import {
 	FuzzySuggestModal,
+	Modal,
 	Notice,
 	PluginSettingTab,
 	Setting,
@@ -55,6 +56,75 @@ class SharedFolderSuggestModal extends FuzzySuggestModal<string> {
 
 	onChooseItem(item: string): void {
 		this.onChoose(item);
+	}
+}
+
+/** Ask whether to merge shared-inner attachments back to the vault default. */
+class UnshareConfirmModal extends Modal {
+	constructor(
+		app: App,
+		private readonly folderPath: string,
+		private readonly innerCount: number,
+		private readonly onChoice: (mergeBack: boolean) => void,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		const { contentEl } = this;
+		contentEl.empty();
+		contentEl.createEl("h2", { text: "Remove shared folder?" });
+		contentEl.createEl("p", {
+			text: `"${this.folderPath}" will no longer route new attachments into its inner folder.`,
+		});
+
+		if (this.innerCount > 0) {
+			contentEl.createEl("p", {
+				text: `There ${this.innerCount === 1 ? "is" : "are"} ${this.innerCount} attachment${this.innerCount === 1 ? "" : "s"} in the shared attachment folder. Merge ${this.innerCount === 1 ? "it" : "them"} back into your vault's default attachment folder?`,
+			});
+		}
+
+		const row = contentEl.createDiv({ cls: "modal-button-container" });
+		if (this.innerCount > 0) {
+			new Setting(row).addButton((btn) =>
+				btn
+					.setButtonText(
+						this.innerCount === 1
+							? "Merge 1 attachment back & remove"
+							: `Merge ${this.innerCount} attachments back & remove`,
+					)
+					.setCta()
+					.onClick(() => {
+						this.close();
+						this.onChoice(true);
+					}),
+			);
+			new Setting(row).addButton((btn) =>
+				btn.setButtonText("Remove, leave attachments where they are").onClick(() => {
+					this.close();
+					this.onChoice(false);
+				}),
+			);
+		} else {
+			new Setting(row).addButton((btn) =>
+				btn
+					.setButtonText("Remove shared folder")
+					.setCta()
+					.onClick(() => {
+						this.close();
+						this.onChoice(false);
+					}),
+			);
+		}
+		new Setting(row).addButton((btn) =>
+			btn.setButtonText("Cancel").onClick(() => {
+				this.close();
+			}),
+		);
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
 	}
 }
 
@@ -130,12 +200,12 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 		const count = this.plugin.countMigratableAttachments(rule);
 		if (count === 0) {
 			migration.setDesc(
-				"No attachments outside the inner attachment folder were found in a quick index.",
+				"No attachments outside the inner attachment folder were found (including vault-default attachments linked from notes in this folder).",
 			);
 		} else {
 			migration
 				.setDesc(
-					`In this folder there are already ${count} attachment${count === 1 ? "" : "s"} outside the inner attachment folder.`,
+					`Found ${count} attachment${count === 1 ? "" : "s"} outside the inner folder (in this shared tree or linked from its notes, e.g. still in the vault default attachments folder).`,
 				)
 				.addButton((btn) =>
 					btn
@@ -151,12 +221,43 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 				);
 		}
 
-		new Setting(containerEl).addButton((btn) =>
-			btn.setButtonText("Remove shared folder").onClick(async () => {
-				await this.plugin.removeSharedFolder(index);
-				this.display();
-			}),
-		);
+		new Setting(containerEl)
+			.setName("Remove")
+			.setDesc(
+				"Stop routing new attachments here. You can merge existing shared attachments back to the vault default folder.",
+			)
+			.addButton((btn) =>
+				btn.setButtonText("Remove shared folder").onClick(() => {
+					this.promptRemoveFolder(index);
+				}),
+			);
+	}
+
+	private promptRemoveFolder(index: number): void {
+		const rule = this.plugin.settings.sharedFolders[index];
+		if (!rule) return;
+		const innerCount = this.plugin.countSharedInnerAttachments(rule);
+		new UnshareConfirmModal(this.app, rule.folderPath, innerCount, (mergeBack) => {
+			void this.finishRemove(index, mergeBack);
+		}).open();
+	}
+
+	private async finishRemove(index: number, mergeBack: boolean): Promise<void> {
+		const rule = this.plugin.settings.sharedFolders[index];
+		if (!rule) return;
+		try {
+			if (mergeBack) {
+				const result = await this.plugin.mergeAttachmentsBack(rule);
+				new Notice(
+					`Shared Vault Utils: merged ${result.moved} attachment${result.moved === 1 ? "" : "s"} back to the vault default folder.`,
+				);
+			}
+			await this.plugin.removeSharedFolder(index);
+			this.display();
+		} catch (err) {
+			console.error("[shared-vault-utils] unshare failed", err);
+			new Notice("Shared Vault Utils: failed to remove shared folder (see console).");
+		}
 	}
 
 	private promptAddFolder(): void {
@@ -218,7 +319,7 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 		const count = this.plugin.countMigratableAttachments(rule);
 		if (count > 0) {
 			new Notice(
-				`Shared Vault Utils: found ${count} existing attachment${count === 1 ? "" : "s"} in ${folderPath}. Use Migrate in settings.`,
+				`Shared Vault Utils: found ${count} existing attachment${count === 1 ? "" : "s"} for ${folderPath}. Use Migrate in settings.`,
 			);
 		}
 	}

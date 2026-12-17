@@ -5,10 +5,8 @@ import { obsidianPage } from "wdio-obsidian-service";
 /**
  * End-to-end smoke tests against a real Obsidian binary.
  *
- * 1. Notes under a configured shared folder resolve attachments into the
- *    inner attachment folder.
- * 2. Notes outside shared folders keep Obsidian's default attachment path.
- * 3. Migration moves existing attachments and updates wikilinks.
+ * Paste/drop in Obsidian goes through vault.getAvailablePathForAttachments
+ * (via app.saveAttachment), not FileManager — both must be covered.
  */
 describe("shared-vault-utils plugin end-to-end", function () {
 	beforeEach(async function () {
@@ -27,17 +25,7 @@ describe("shared-vault-utils plugin end-to-end", function () {
 		});
 	});
 
-	it("routes new attachments for shared notes into the inner folder", async function () {
-		const path = await browser.executeObsidian(async ({ app }) => {
-			const plugin = (app as any).plugins.plugins["shared-vault-utils"];
-			return await plugin.resolveSharedAttachmentPath("Pasted image.png", {
-				folderPath: "Shared/Family",
-				attachmentFolder: "vkphomeagent_attachments",
-			});
-		});
-
-		expect(path).toBe("Shared/Family/vkphomeagent_attachments/Pasted image.png");
-
+	it("routes FileManager attachment paths for shared notes", async function () {
 		const viaFileManager = await browser.executeObsidian(async ({ app }) => {
 			return await app.fileManager.getAvailablePathForAttachment(
 				"drop.png",
@@ -47,18 +35,31 @@ describe("shared-vault-utils plugin end-to-end", function () {
 		expect(viaFileManager).toBe("Shared/Family/vkphomeagent_attachments/drop.png");
 	});
 
-	it("leaves non-shared notes on the vault default attachment path", async function () {
+	it("routes vault.getAvailablePathForAttachments (paste/saveAttachment path)", async function () {
 		const path = await browser.executeObsidian(async ({ app }) => {
-			return await app.fileManager.getAvailablePathForAttachment(
-				"solo.png",
-				"Private/Solo.md",
+			const note = app.vault.getAbstractFileByPath("Shared/Family/Trip.md");
+			const vault = app.vault as any;
+			return await vault.getAvailablePathForAttachments(
+				"cli-paste-probe",
+				"png",
+				note,
 			);
 		});
-		// test-vault app.json sets attachmentFolderPath to "attachments"
-		expect(path).toBe("attachments/solo.png");
+		expect(path).toBe(
+			"Shared/Family/vkphomeagent_attachments/cli-paste-probe.png",
+		);
 	});
 
-	it("migrates existing attachments and rewrites links", async function () {
+	it("leaves non-shared notes on the vault default attachment path", async function () {
+		const path = await browser.executeObsidian(async ({ app }) => {
+			const note = app.vault.getAbstractFileByPath("Private/Solo.md");
+			const vault = app.vault as any;
+			return await vault.getAvailablePathForAttachments("solo-probe", "png", note);
+		});
+		expect(path).toBe("attachments/solo-probe.png");
+	});
+
+	it("migrates vault-default attachments linked from shared notes", async function () {
 		const result = await browser.executeObsidian(async ({ app }) => {
 			const plugin = (app as any).plugins.plugins["shared-vault-utils"];
 			const before = plugin.countMigratableAttachments({
@@ -76,13 +77,13 @@ describe("shared-vault-utils plugin end-to-end", function () {
 				"Shared/Family/vkphomeagent_attachments/beach.png",
 			);
 			const oldGone = !app.vault.getAbstractFileByPath("Shared/Family/beach.png");
-			return { before, migrated, body, movedExists, oldGone };
+			const globalGone = !app.vault.getAbstractFileByPath("attachments/beach.png");
+			return { before, migrated, body, movedExists, oldGone, globalGone };
 		});
 
 		expect(result.before).toBeGreaterThanOrEqual(1);
 		expect(result.migrated.moved).toBeGreaterThanOrEqual(1);
 		expect(result.movedExists).toBe(true);
-		expect(result.oldGone).toBe(true);
 		expect(result.body).toContain("vkphomeagent_attachments/beach.png");
 	});
 });

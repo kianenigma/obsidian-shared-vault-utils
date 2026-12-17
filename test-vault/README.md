@@ -1,8 +1,16 @@
 # Test vault
 
-Used by unit-adjacent manual checks and by `npm run test:e2e`.
+Used by manual QA and `npm run test:e2e`.
 
-- `Shared/Family/` — treated as a shared folder in e2e tests
-- `Shared/Family/beach.png` — existing attachment to migrate
-- `Private/` — outside shared folders; uses the vault default attachment path
-- Vault attachment setting: `attachments`
+| Path | Role |
+|------|------|
+| `Shared/Family/` | Configured shared folder |
+| `Shared/Family/Trip.md` | Shared note; embeds files that currently live in `attachments/` |
+| `Shared/Family/local-orphan.png` | Attachment beside the note (migrate candidate) |
+| `attachments/beach.png` | Vault-default copy linked from Trip (migrate candidate) |
+| `attachments/misrouted-shared.png` | Simulates a paste that missed the shared folder |
+| `attachments/private-demo.png` | Non-shared demo attachment |
+| `Private/Solo.md` | Outside shared folders; uses vault default attachment path |
+
+Vault attachment setting: `attachments`.
+Plugin data preconfigures `Shared/Family` → `vkphomeagent_attachments`.

@@ -20,12 +20,13 @@ attachment folder.
 - **Per-folder attachment path.** Defaults to
   `{os-username}_{vault-attachment-folder}` inside the shared folder (for
   example `vkphomeagent_attachments`).
-- **Cheap routing.** The plugin patches Obsidian’s attachment path resolver
-  once. Pastes and drops under a shared note go to the inner folder; everything
-  else uses your normal vault setting. No background vault scans.
-- **One-click migrate.** After a quick index, settings shows how many
-  attachments already sit outside the inner folder and offers to move them
-  (updating links).
+- **Cheap routing.** Patches the resolver Obsidian paste actually uses
+  (`vault.getAvailablePathForAttachments`, plus the public FileManager helper).
+  Shared notes go to the inner folder; everything else keeps your vault setting.
+- **One-click migrate.** Indexes attachments under the shared tree **and**
+  vault-default attachments linked from shared notes (e.g. after a manual move).
+- **Unshare with merge-back.** Removing a shared folder can move its inner
+  attachments back to the vault default attachment folder.
 
 ## Quick start
 

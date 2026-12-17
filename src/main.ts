@@ -7,21 +7,31 @@ import {
 	type App,
 } from "obsidian";
 
-import { planMigration, rewriteLinksForMove } from "./migrate";
+import { planMergeBack, planMigration, rewriteLinksForMove } from "./migrate";
 import {
 	DEFAULT_SETTINGS,
 	attachmentFolderAbsolute,
+	isPathInsideFolder,
 	matchSharedFolder,
 	normalizeFolderPath,
+	resolveVaultDefaultAttachmentFolder,
+	splitFilename,
 	uniquePathInFolder,
 	type SharedFolderRule,
 	type SharedVaultSettings,
 } from "./paths";
-import { SharedVaultSettingTab } from "./settings";
+import { SharedVaultSettingTab, readVaultAttachmentFolderPath } from "./settings";
 
 type GetAvailablePathForAttachment = (
 	filename: string,
 	sourcePath?: string,
+) => Promise<string>;
+
+/** Obsidian internal: (basename, extension, sourceFile) → vault path. */
+type GetAvailablePathForAttachments = (
+	filename: string,
+	extension: string,
+	file: TFile | null,
 ) => Promise<string>;
 
 export default class SharedVaultUtilsPlugin extends Plugin {
@@ -30,10 +40,13 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 	private originalGetAvailablePathForAttachment:
 		| GetAvailablePathForAttachment
 		| null = null;
+	private originalGetAvailablePathForAttachments:
+		| GetAvailablePathForAttachments
+		| null = null;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
-		this.patchAttachmentPathResolver();
+		this.patchAttachmentPathResolvers();
 		this.addSettingTab(new SharedVaultSettingTab(this.app, this));
 
 		this.addCommand({
@@ -57,17 +70,17 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 	}
 
 	onunload(): void {
-		this.restoreAttachmentPathResolver();
+		this.restoreAttachmentPathResolvers();
 	}
 
 	// ----------------------------------------------------------- attachment patch
 
 	/**
-	 * Intercept Obsidian's attachment destination resolver. Only notes under a
-	 * configured shared folder are redirected; everything else uses the stock
-	 * path. Cost is a few path-prefix checks per paste/drop — no vault scans.
+	 * Intercept both the public FileManager helper and the internal Vault method
+	 * that Obsidian paste/drop actually calls (`app.saveAttachment` →
+	 * `vault.getAvailablePathForAttachments`). FileManager alone is not enough.
 	 */
-	private patchAttachmentPathResolver(): void {
+	private patchAttachmentPathResolvers(): void {
 		const fm = this.app.fileManager;
 		this.originalGetAvailablePathForAttachment =
 			fm.getAvailablePathForAttachment.bind(fm);
@@ -84,13 +97,46 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 			}
 			return this.resolveSharedAttachmentPath(filename, rule);
 		};
+
+		const vault = this.app.vault as App["vault"] & {
+			getAvailablePathForAttachments: GetAvailablePathForAttachments;
+		};
+		this.originalGetAvailablePathForAttachments =
+			vault.getAvailablePathForAttachments.bind(vault);
+
+		vault.getAvailablePathForAttachments = async (
+			filename: string,
+			extension: string,
+			file: TFile | null,
+		): Promise<string> => {
+			const notePath =
+				file?.path ?? this.app.workspace.getActiveFile()?.path ?? null;
+			const rule = matchSharedFolder(notePath, this.settings.sharedFolders);
+			if (!rule) {
+				return this.originalGetAvailablePathForAttachments!(
+					filename,
+					extension,
+					file,
+				);
+			}
+			const fullName = extension ? `${filename}.${extension}` : filename;
+			return this.resolveSharedAttachmentPath(fullName, rule);
+		};
 	}
 
-	private restoreAttachmentPathResolver(): void {
+	private restoreAttachmentPathResolvers(): void {
 		if (this.originalGetAvailablePathForAttachment) {
 			this.app.fileManager.getAvailablePathForAttachment =
 				this.originalGetAvailablePathForAttachment;
 			this.originalGetAvailablePathForAttachment = null;
+		}
+		if (this.originalGetAvailablePathForAttachments) {
+			const vault = this.app.vault as App["vault"] & {
+				getAvailablePathForAttachments: GetAvailablePathForAttachments;
+			};
+			vault.getAvailablePathForAttachments =
+				this.originalGetAvailablePathForAttachments;
+			this.originalGetAvailablePathForAttachments = null;
 		}
 	}
 
@@ -163,27 +209,88 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 
 	// ----------------------------------------------------------------- migration
 
+	/**
+	 * Collect vault paths of attachments linked from notes under the shared
+	 * folder. Used so migrate still finds files that live in the vault-default
+	 * attachment folder (or elsewhere) after a manual move / failed paste route.
+	 */
+	collectLinkedAttachmentsForSharedFolder(rule: SharedFolderRule): string[] {
+		const folder = normalizeFolderPath(rule.folderPath);
+		const found = new Set<string>();
+		for (const note of this.app.vault.getMarkdownFiles()) {
+			if (!isPathInsideFolder(note.path, folder)) continue;
+			const cache = this.app.metadataCache.getFileCache(note);
+			const refs = [...(cache?.embeds ?? []), ...(cache?.links ?? [])];
+			for (const ref of refs) {
+				const dest = this.app.metadataCache.getFirstLinkpathDest(
+					ref.link,
+					note.path,
+				);
+				if (dest instanceof TFile) found.add(dest.path);
+			}
+		}
+		return [...found];
+	}
+
 	/** Fast in-memory index: count migratable attachments for a rule. */
 	countMigratableAttachments(rule: SharedFolderRule): number {
 		return planMigration(
 			this.app.vault.getFiles().map((f) => f.path),
 			rule,
+			this.collectLinkedAttachmentsForSharedFolder(rule),
+		).count;
+	}
+
+	/** Count files currently in the shared inner attachment folder. */
+	countSharedInnerAttachments(rule: SharedFolderRule): number {
+		return planMergeBack(
+			this.app.vault.getFiles().map((f) => f.path),
+			rule,
+			"attachments",
 		).count;
 	}
 
 	/**
 	 * Move migratable attachments into the rule's attachment folder and rewrite
-	 * links in notes that referenced them. Uses `fileManager.renameFile` so
-	 * Obsidian's own link updater also runs when enabled.
+	 * links in notes that referenced them.
 	 */
 	async migrateAttachments(
 		rule: SharedFolderRule,
 	): Promise<{ moved: number; failed: number }> {
 		const allPaths = this.app.vault.getFiles().map((f) => f.path);
-		const plan = planMigration(allPaths, rule);
-		if (plan.count === 0) return { moved: 0, failed: 0 };
+		const plan = planMigration(
+			allPaths,
+			rule,
+			this.collectLinkedAttachmentsForSharedFolder(rule),
+		);
+		return this.applyMovePlan(plan);
+	}
 
-		await ensureFolder(this.app, attachmentFolderAbsolute(rule));
+	/**
+	 * Move shared-inner attachments back to the vault default attachment folder
+	 * (used when unsharing a folder).
+	 */
+	async mergeAttachmentsBack(
+		rule: SharedFolderRule,
+	): Promise<{ moved: number; failed: number }> {
+		const vaultDefault = resolveVaultDefaultAttachmentFolder(
+			readVaultAttachmentFolderPath(this.app),
+			null,
+		);
+		const dest = vaultDefault || "attachments";
+		await ensureFolder(this.app, dest);
+		const plan = planMergeBack(
+			this.app.vault.getFiles().map((f) => f.path),
+			rule,
+			dest,
+		);
+		return this.applyMovePlan(plan);
+	}
+
+	private async applyMovePlan(
+		plan: ReturnType<typeof planMigration>,
+	): Promise<{ moved: number; failed: number }> {
+		if (plan.count === 0) return { moved: 0, failed: 0 };
 
 		let moved = 0;
 		let failed = 0;
@@ -195,10 +302,10 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 				continue;
 			}
 			try {
-				// Pre-rewrite links in markdown that point at this file, using
-				// paths relative to each note. renameFile also updates links when
-				// the vault setting is on; the explicit rewrite covers relative
-				// forms renameFile might miss across folder boundaries.
+				const parent = to.includes("/")
+					? to.slice(0, to.lastIndexOf("/"))
+					: "";
+				if (parent) await ensureFolder(this.app, parent);
 				await this.rewriteReferencingNotes(from, to);
 				await this.app.fileManager.renameFile(file, to);
 				moved += 1;
@@ -260,3 +367,6 @@ async function ensureFolder(app: App, folderPath: string): Promise<TFolder | nul
 	}
 	return folder;
 }
+
+// Re-export for tests / settings that may need splitFilename through the plugin surface.
+export { splitFilename };

@@ -6,8 +6,11 @@ import {
 	detectOsUsername,
 	isMigratableAttachment,
 	isPathInsideFolder,
+	isSharedInnerAttachment,
 	matchSharedFolder,
 	normalizeFolderPath,
+	resolveVaultDefaultAttachmentFolder,
+	shouldMigrateAttachment,
 	uniquePathInFolder,
 	vaultAttachmentFolderBasename,
 } from "../../src/paths";
@@ -64,6 +67,20 @@ describe("default attachment folder naming", () => {
 	});
 });
 
+describe("resolveVaultDefaultAttachmentFolder", () => {
+	it("resolves absolute vault attachment folders", () => {
+		expect(resolveVaultDefaultAttachmentFolder("/attachments", "Shared/Family/a.md")).toBe(
+			"attachments",
+		);
+	});
+
+	it("resolves relative-to-note attachment folders", () => {
+		expect(resolveVaultDefaultAttachmentFolder("./assets", "Shared/Family/a.md")).toBe(
+			"Shared/Family/assets",
+		);
+	});
+});
+
 describe("attachmentFolderAbsolute", () => {
 	it("joins shared folder and inner attachment folder", () => {
 		expect(
@@ -90,7 +107,7 @@ describe("uniquePathInFolder", () => {
 	});
 });
 
-describe("isMigratableAttachment", () => {
+describe("isMigratableAttachment / shouldMigrateAttachment", () => {
 	const rule = {
 		folderPath: "Shared/Family",
 		attachmentFolder: "vkphomeagent_attachments",
@@ -111,6 +128,25 @@ describe("isMigratableAttachment", () => {
 
 	it("skips markdown", () => {
 		expect(isMigratableAttachment("Shared/Family/note.md", rule)).toBe(false);
+	});
+
+	it("includes vault-default attachments linked from a shared note", () => {
+		expect(
+			shouldMigrateAttachment("attachments/beach.png", rule, true),
+		).toBe(true);
+		expect(
+			shouldMigrateAttachment("attachments/beach.png", rule, false),
+		).toBe(false);
+	});
+
+	it("detects files inside the shared inner folder for merge-back", () => {
+		expect(
+			isSharedInnerAttachment(
+				"Shared/Family/vkphomeagent_attachments/beach.png",
+				rule,
+			),
+		).toBe(true);
+		expect(isSharedInnerAttachment("Shared/Family/beach.png", rule)).toBe(false);
 	});
 });
 
