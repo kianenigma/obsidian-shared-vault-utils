@@ -6,3 +6,4 @@ default folder:
 ![[private-demo.png]]
 
 New pastes here should keep using `attachments/`.
+![[1.png]]

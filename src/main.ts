@@ -348,13 +348,18 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 		return [...found];
 	}
 
-	/** Fast in-memory index: count migratable attachments for a rule. */
-	countMigratableAttachments(rule: SharedFolderRule): number {
+	/** Vault paths of attachments that would be migrated for a rule (sorted). */
+	listMigratableAttachments(rule: SharedFolderRule): string[] {
 		return planMigration(
 			this.app.vault.getFiles().map((f) => f.path),
 			rule,
 			this.collectLinkedAttachmentsForSharedFolder(rule),
-		).count;
+		).moves.map((m) => m.from);
+	}
+
+	/** Fast in-memory index: count migratable attachments for a rule. */
+	countMigratableAttachments(rule: SharedFolderRule): number {
+		return this.listMigratableAttachments(rule).length;
 	}
 
 	/** Count files currently in the shared inner attachment folder. */

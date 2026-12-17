@@ -11,6 +11,7 @@ import {
 import type SharedVaultUtilsPlugin from "./main";
 import {
 	DEFAULT_SETTINGS,
+	attachmentFolderAbsolute,
 	defaultAttachmentFolderName,
 	detectOsUsername,
 	normalizeFolderPath,
@@ -128,6 +129,82 @@ class UnshareConfirmModal extends Modal {
 	}
 }
 
+/** Full list of migratable attachment paths. */
+class MigratableAttachmentsModal extends Modal {
+	constructor(
+		app: App,
+		private readonly folderPath: string,
+		private readonly paths: string[],
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		const { contentEl } = this;
+		contentEl.empty();
+		contentEl.createEl("h2", {
+			text: `Attachments to migrate (${this.paths.length})`,
+		});
+		contentEl.createEl("p", {
+			text: `Outside the inner attachment folder for "${this.folderPath}", or linked from notes there:`,
+			cls: "setting-item-description",
+		});
+
+		const list = contentEl.createEl("ul", {
+			cls: "shared-vault-utils-attachment-list",
+		});
+		list.style.maxHeight = "50vh";
+		list.style.overflow = "auto";
+		list.style.paddingLeft = "1.25em";
+		list.style.margin = "0.75em 0";
+		for (const path of this.paths) {
+			list.createEl("li", { text: path });
+		}
+
+		new Setting(contentEl).addButton((btn) =>
+			btn.setButtonText("Close").onClick(() => this.close()),
+		);
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
+function vaultPathDescription(rule: SharedFolderRule): DocumentFragment {
+	const absolute = attachmentFolderAbsolute(rule);
+	return createFragment((f) => {
+		f.appendText("Vault path: ");
+		f.createEl("code", { text: absolute || "(vault root)" });
+	});
+}
+
+function existingAttachmentsDescription(
+	paths: string[],
+	exampleLimit = 5,
+): DocumentFragment {
+	return createFragment((f) => {
+		const n = paths.length;
+		f.appendText(
+			n === 1
+				? "1 attachment outside the inner folder (or linked from notes in this shared folder):"
+				: `${n} attachments outside the inner folder (or linked from notes in this shared folder):`,
+		);
+		const list = f.createEl("ul");
+		list.style.margin = "0.4em 0 0";
+		list.style.paddingLeft = "1.25em";
+		for (const path of paths.slice(0, exampleLimit)) {
+			list.createEl("li").createEl("code", { text: path });
+		}
+		if (n > exampleLimit) {
+			f.createEl("p", {
+				text: `…and ${n - exampleLimit} more.`,
+				cls: "setting-item-description",
+			});
+		}
+	});
+}
+
 export class SharedVaultSettingTab extends PluginSettingTab {
 	constructor(
 		app: App,
@@ -176,49 +253,65 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl).setName(rule.folderPath).setHeading();
 
-		new Setting(containerEl)
+		const attachmentSetting = new Setting(containerEl)
 			.setName("Attachment folder")
-			.setDesc(
-				`Relative to the shared folder. Default suggestion: ${suggestDefaultAttachmentFolder(this.app)}`,
-			)
-			.addText((text) =>
-				text
-					.setPlaceholder(suggestDefaultAttachmentFolder(this.app))
-					.setValue(rule.attachmentFolder)
-					.onChange(async (value) => {
-						const next = normalizeFolderPath(value);
-						if (!next) return;
-						await this.plugin.updateSharedFolder(index, {
-							...rule,
-							attachmentFolder: next,
-						});
-					}),
-			);
+			.setDesc(vaultPathDescription(rule));
 
+		attachmentSetting.addText((text) =>
+			text
+				.setPlaceholder(suggestDefaultAttachmentFolder(this.app))
+				.setValue(rule.attachmentFolder)
+				.onChange(async (value) => {
+					const next = normalizeFolderPath(value);
+					if (!next) return;
+					const updated = { ...rule, attachmentFolder: next };
+					await this.plugin.updateSharedFolder(index, updated);
+					attachmentSetting.setDesc(vaultPathDescription(updated));
+				}),
+		);
+
+		const paths = this.plugin.listMigratableAttachments(rule);
 		const migration = new Setting(containerEl).setName("Existing attachments");
 
-		const count = this.plugin.countMigratableAttachments(rule);
-		if (count === 0) {
+		if (paths.length === 0) {
 			migration.setDesc(
 				"No attachments outside the inner attachment folder were found (including vault-default attachments linked from notes in this folder).",
 			);
 		} else {
-			migration
-				.setDesc(
-					`Found ${count} attachment${count === 1 ? "" : "s"} outside the inner folder (in this shared tree or linked from its notes, e.g. still in the vault default attachments folder).`,
-				)
-				.addButton((btn) =>
-					btn
-						.setButtonText(
-							count === 1
-								? "Migrate 1 attachment"
-								: `Migrate ${count} attachments`,
-						)
-						.setCta()
-						.onClick(() => {
-							void this.runMigration(index);
-						}),
+			migration.setDesc(existingAttachmentsDescription(paths, 5));
+			if (paths.length > 5) {
+				migration.addButton((btn) =>
+					btn.setButtonText(`Show all ${paths.length}`).onClick(() => {
+						new MigratableAttachmentsModal(
+							this.app,
+							rule.folderPath,
+							paths,
+						).open();
+					}),
 				);
+			} else if (paths.length > 0) {
+				migration.addButton((btn) =>
+					btn.setButtonText("Show list").onClick(() => {
+						new MigratableAttachmentsModal(
+							this.app,
+							rule.folderPath,
+							paths,
+						).open();
+					}),
+				);
+			}
+			migration.addButton((btn) =>
+				btn
+					.setButtonText(
+						paths.length === 1
+							? "Migrate 1 attachment"
+							: `Migrate ${paths.length} attachments`,
+					)
+					.setCta()
+					.onClick(() => {
+						void this.runMigration(index);
+					}),
+			);
 		}
 
 		new Setting(containerEl)
