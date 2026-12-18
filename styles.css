@@ -1,11 +1,47 @@
 .shared-vault-utils-attachment-list {
+	position: relative;
 	max-height: 50vh;
+	min-height: 12rem;
 	overflow: auto;
-	padding-left: 1.25em;
 	margin: 0.75em 0;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background: var(--background-primary);
+}
+
+.shared-vault-utils-list-spacer {
+	width: 100%;
+	pointer-events: none;
+}
+
+.shared-vault-utils-list-window {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+}
+
+.shared-vault-utils-list-row {
+	height: 28px;
+	padding: 0 0.75em;
+	display: flex;
+	align-items: center;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	font-size: var(--font-ui-smaller);
+}
+
+.shared-vault-utils-list-row code {
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .shared-vault-utils-attachment-examples {
 	margin: 0.4em 0 0;
 	padding-left: 1.25em;
+}
+
+.shared-vault-utils-migrate-status {
+	margin-top: 0.25em;
 }

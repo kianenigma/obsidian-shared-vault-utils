@@ -129,20 +129,33 @@ class UnshareConfirmModal extends Modal {
 	}
 }
 
-/** Full list of migratable attachment paths. */
+/** Full list of migratable attachment paths — filterable + windowed for large sets. */
 class MigratableAttachmentsModal extends Modal {
+	private filter = "";
+	private filtered: string[] = [];
+	private headingEl: HTMLElement | null = null;
+	private statusEl: HTMLElement | null = null;
+	private scroller: HTMLElement | null = null;
+	private spacer: HTMLElement | null = null;
+	private windowEl: HTMLElement | null = null;
+	private readonly rowHeight = 28;
+	private readonly overscan = 8;
+
 	constructor(
 		app: App,
 		private readonly folderPath: string,
 		private readonly paths: string[],
 	) {
 		super(app);
+		this.filtered = paths;
 	}
 
 	onOpen(): void {
 		const { contentEl } = this;
 		contentEl.empty();
-		contentEl.createEl("h2", {
+		contentEl.addClass("shared-vault-utils-migrate-modal");
+
+		this.headingEl = contentEl.createEl("h2", {
 			text: `Attachments to migrate (${this.paths.length})`,
 		});
 		contentEl.createEl("p", {
@@ -150,12 +163,33 @@ class MigratableAttachmentsModal extends Modal {
 			cls: "setting-item-description",
 		});
 
-		const list = contentEl.createEl("ul", {
+		new Setting(contentEl)
+			.setName("Filter")
+			.setDesc("Narrow the list by path substring.")
+			.addText((text) =>
+				text.setPlaceholder("e.g. attachments/ or .png").onChange((value) => {
+					this.filter = value.trim().toLowerCase();
+					this.applyFilter();
+				}),
+			);
+
+		this.statusEl = contentEl.createEl("p", {
+			cls: "setting-item-description shared-vault-utils-migrate-status",
+		});
+
+		this.scroller = contentEl.createDiv({
 			cls: "shared-vault-utils-attachment-list",
 		});
-		for (const path of this.paths) {
-			list.createEl("li", { text: path });
-		}
+		this.spacer = this.scroller.createDiv({
+			cls: "shared-vault-utils-list-spacer",
+		});
+		this.windowEl = this.scroller.createDiv({
+			cls: "shared-vault-utils-list-window",
+		});
+
+		this.scroller.addEventListener("scroll", () => this.renderWindow());
+
+		this.applyFilter();
 
 		new Setting(contentEl).addButton((btn) =>
 			btn.setButtonText("Close").onClick(() => this.close()),
@@ -164,6 +198,60 @@ class MigratableAttachmentsModal extends Modal {
 
 	onClose(): void {
 		this.contentEl.empty();
+		this.headingEl = null;
+		this.statusEl = null;
+		this.scroller = null;
+		this.spacer = null;
+		this.windowEl = null;
+	}
+
+	private applyFilter(): void {
+		const q = this.filter;
+		this.filtered = q
+			? this.paths.filter((p) => p.toLowerCase().includes(q))
+			: this.paths;
+		if (this.headingEl) {
+			this.headingEl.setText(
+				`Attachments to migrate (${this.paths.length})`,
+			);
+		}
+		if (this.statusEl) {
+			this.statusEl.setText(
+				q
+					? `Showing ${this.filtered.length} of ${this.paths.length} (filtered).`
+					: `${this.paths.length} path${this.paths.length === 1 ? "" : "s"}. Scroll to browse; only visible rows are rendered.`,
+			);
+		}
+		if (this.scroller) this.scroller.scrollTop = 0;
+		window.requestAnimationFrame(() => this.renderWindow());
+	}
+
+	/** Render only the visible slice so tens of thousands of paths stay responsive. */
+	private renderWindow(): void {
+		if (!this.scroller || !this.spacer || !this.windowEl) return;
+		const total = this.filtered.length;
+		const viewport = this.scroller.clientHeight || 320;
+		const scrollTop = this.scroller.scrollTop;
+		const start = Math.max(
+			0,
+			Math.floor(scrollTop / this.rowHeight) - this.overscan,
+		);
+		const visible = Math.ceil(viewport / this.rowHeight) + this.overscan * 2;
+		const end = Math.min(total, start + visible);
+
+		this.spacer.setCssStyles({ height: `${total * this.rowHeight}px` });
+		this.windowEl.setCssStyles({
+			transform: `translateY(${start * this.rowHeight}px)`,
+		});
+		this.windowEl.empty();
+		for (let i = start; i < end; i++) {
+			const path = this.filtered[i];
+			if (!path) continue;
+			const row = this.windowEl.createDiv({
+				cls: "shared-vault-utils-list-row",
+			});
+			row.createEl("code", { text: path });
+		}
 	}
 }
 
