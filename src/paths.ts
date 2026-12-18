@@ -160,16 +160,25 @@ export function sanitizePathSegment(value: string): string {
  * Resolve a unique path under `destFolder` for `filename`, given the set of
  * paths that already exist. Mirrors Obsidian's "Pasted image", "Pasted image 1"
  * style when collisions happen.
+ *
+ * Prefer passing a `Set` of already-normalized, lowercased paths when calling
+ * this in a loop — rebuilding from an iterable on every call is O(n) and makes
+ * bulk migrate O(n²).
  */
 export function uniquePathInFolder(
 	destFolder: string,
 	filename: string,
-	existingPaths: Iterable<string>,
+	existingPaths: Set<string> | Iterable<string>,
 ): string {
 	const folder = normalizeFolderPath(destFolder);
-	const existing = new Set(
-		[...existingPaths].map((p) => normalizeFolderPath(p).toLowerCase()),
-	);
+	const existing =
+		existingPaths instanceof Set
+			? existingPaths
+			: new Set(
+					[...existingPaths].map((p) =>
+						normalizeFolderPath(p).toLowerCase(),
+					),
+				);
 	const lastDot = filename.lastIndexOf(".");
 	const hasExt = lastDot > 0;
 	const basename = hasExt ? filename.slice(0, lastDot) : filename;
@@ -182,11 +191,18 @@ export function uniquePathInFolder(
 
 	let n = 0;
 	let path = candidate(0);
-	while (existing.has(path.toLowerCase())) {
+	while (existing.has(path.toLowerCase()) || existing.has(path)) {
 		n += 1;
 		path = candidate(n);
 	}
 	return path;
+}
+
+/** Build a lowercase path set for repeated `uniquePathInFolder` calls. */
+export function lowercasePathSet(paths: Iterable<string>): Set<string> {
+	return new Set(
+		[...paths].map((p) => normalizeFolderPath(p).toLowerCase()),
+	);
 }
 
 /** Split `name.ext` into basename + extension (no leading dot on ext). */

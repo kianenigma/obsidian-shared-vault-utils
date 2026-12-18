@@ -1,7 +1,7 @@
 .shared-vault-utils-attachment-list {
 	position: relative;
 	max-height: 50vh;
-	min-height: 12rem;
+	min-height: 14rem;
 	overflow: auto;
 	margin: 0.75em 0;
 	border: 1px solid var(--background-modifier-border);
@@ -22,19 +22,66 @@
 }
 
 .shared-vault-utils-list-row {
-	height: 28px;
 	padding: 0 0.75em;
 	display: flex;
 	align-items: center;
+	gap: 0.5em;
 	overflow: hidden;
 	white-space: nowrap;
-	text-overflow: ellipsis;
+	box-sizing: border-box;
 	font-size: var(--font-ui-smaller);
+}
+
+.shared-vault-utils-list-row.is-item {
+	padding-left: 1.75em;
+	color: var(--text-muted);
+}
+
+.shared-vault-utils-list-row.is-group-header {
+	background: var(--background-secondary);
+	border-bottom: 1px solid var(--background-modifier-border);
+	font-weight: var(--font-medium);
+	color: var(--text-normal);
+}
+
+.shared-vault-utils-list-check {
+	display: inline-flex;
+	align-items: center;
+	flex: 0 0 auto;
+	margin: 0;
+	cursor: pointer;
+}
+
+.shared-vault-utils-list-check input {
+	margin: 0;
 }
 
 .shared-vault-utils-list-row code {
 	overflow: hidden;
 	text-overflow: ellipsis;
+	min-width: 0;
+}
+
+.shared-vault-utils-group-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.shared-vault-utils-group-title code {
+	font-size: inherit;
+}
+
+.shared-vault-utils-group-count {
+	flex: 0 0 auto;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+	font-size: var(--font-ui-smaller);
+}
+
+.shared-vault-utils-migrate-bulk {
+	margin-top: 0.25em;
 }
 
 .shared-vault-utils-attachment-examples {

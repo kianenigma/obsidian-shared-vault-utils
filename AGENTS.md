@@ -104,6 +104,12 @@ Settings shows a count and **Migrate N attachments** when either:
 This second case covers pastes that happened before routing worked, and manual
 moves from the shared inner folder back to the vault default folder.
 
+The migrate picker lists attachments with checkboxes (all selected by default),
+grouped by the shared note that references them. Files linked from multiple
+notes land in a final **Referenced by multiple notes** group; in-tree orphans
+use **Not linked from any note**. Filter + windowed rendering keep long lists
+responsive.
+
 **Check:** after moving a linked image back to `attachments/`, reopening
 settings must show Migrate again.
 

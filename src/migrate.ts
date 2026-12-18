@@ -7,6 +7,7 @@
 import {
 	attachmentFolderAbsolute,
 	isSharedInnerAttachment,
+	lowercasePathSet,
 	normalizeFolderPath,
 	shouldMigrateAttachment,
 	uniquePathInFolder,
@@ -24,6 +25,93 @@ export interface MigrationPlan {
 	count: number;
 }
 
+/** One migratable attachment and the shared-folder notes that link to it. */
+export interface MigratableAttachment {
+	path: string;
+	/** Notes under the shared folder that reference this file (may be empty). */
+	notePaths: string[];
+}
+
+export type MigratableGroupKind = "note" | "unlinked" | "multi";
+
+/** UI grouping for the migrate picker modal. */
+export interface MigratableGroup {
+	kind: MigratableGroupKind;
+	/** Stable key: note path, or a sentinel for unlinked / multi. */
+	key: string;
+	label: string;
+	items: MigratableAttachment[];
+}
+
+export const MULTI_REF_GROUP_KEY = "__multi__";
+export const UNLINKED_GROUP_KEY = "__unlinked__";
+
+/**
+ * Group migratable paths by the notes that reference them.
+ *
+ * - Exactly one note → under that note
+ * - No notes (in-tree orphan) → "Not linked from any note"
+ * - Two or more notes → final "Referenced by multiple notes" category
+ */
+export function groupMigratableAttachments(
+	paths: string[],
+	attachmentToNotes: Map<string, string[]>,
+): MigratableGroup[] {
+	const byNote = new Map<string, MigratableAttachment[]>();
+	const unlinked: MigratableAttachment[] = [];
+	const multi: MigratableAttachment[] = [];
+
+	const sortedPaths = [...paths].sort((a, b) => a.localeCompare(b));
+	for (const path of sortedPaths) {
+		const notes = uniqueSorted(
+			(attachmentToNotes.get(path) ?? []).map((n) => normalizeFolderPath(n)),
+		);
+		const item: MigratableAttachment = { path, notePaths: notes };
+		if (notes.length === 0) {
+			unlinked.push(item);
+		} else if (notes.length === 1) {
+			const note = notes[0]!;
+			const list = byNote.get(note) ?? [];
+			list.push(item);
+			byNote.set(note, list);
+		} else {
+			multi.push(item);
+		}
+	}
+
+	const groups: MigratableGroup[] = [...byNote.entries()]
+		.sort(([a], [b]) => a.localeCompare(b))
+		.map(([note, items]) => ({
+			kind: "note" as const,
+			key: note,
+			label: note,
+			items,
+		}));
+
+	if (unlinked.length > 0) {
+		groups.push({
+			kind: "unlinked",
+			key: UNLINKED_GROUP_KEY,
+			label: "Not linked from any note",
+			items: unlinked,
+		});
+	}
+	if (multi.length > 0) {
+		groups.push({
+			kind: "multi",
+			key: MULTI_REF_GROUP_KEY,
+			label: "Referenced by multiple notes",
+			items: multi,
+		});
+	}
+
+	return groups;
+}
+
+function uniqueSorted(values: string[]): string[] {
+	return [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
 /**
  * Build a conflict-free move plan into the shared inner attachment folder.
  *
@@ -38,7 +126,7 @@ export function planMigration(
 	linkedAttachmentPaths: Iterable<string> = [],
 ): MigrationPlan {
 	const destFolder = attachmentFolderAbsolute(rule);
-	const existing = new Set(allFilePaths.map((p) => normalizeFolderPath(p)));
+	const existing = lowercasePathSet(allFilePaths);
 	const linked = new Set(
 		[...linkedAttachmentPaths].map((p) => normalizeFolderPath(p)),
 	);
@@ -53,7 +141,7 @@ export function planMigration(
 			? from.slice(from.lastIndexOf("/") + 1)
 			: from;
 		const to = uniquePathInFolder(destFolder, filename, existing);
-		existing.add(to);
+		existing.add(to.toLowerCase());
 		moves.push({ from, to });
 	}
 
@@ -70,7 +158,7 @@ export function planMergeBack(
 	vaultDefaultAttachmentFolder: string,
 ): MigrationPlan {
 	const destFolder = normalizeFolderPath(vaultDefaultAttachmentFolder);
-	const existing = new Set(allFilePaths.map((p) => normalizeFolderPath(p)));
+	const existing = lowercasePathSet(allFilePaths);
 	const moves: MigrationMove[] = [];
 
 	const candidates = allFilePaths
@@ -82,7 +170,7 @@ export function planMergeBack(
 			? from.slice(from.lastIndexOf("/") + 1)
 			: from;
 		const to = uniquePathInFolder(destFolder, filename, existing);
-		existing.add(to);
+		existing.add(to.toLowerCase());
 		moves.push({ from, to });
 	}
 

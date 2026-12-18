@@ -1,5 +1,4 @@
 import {
-	Notice,
 	Plugin,
 	TAbstractFile,
 	TFile,
@@ -8,7 +7,13 @@ import {
 	type App,
 } from "obsidian";
 
-import { planMergeBack, planMigration, rewriteLinksForMove } from "./migrate";
+import {
+	groupMigratableAttachments,
+	planMergeBack,
+	planMigration,
+	rewriteLinksForMove,
+	type MigratableGroup,
+} from "./migrate";
 import {
 	DEFAULT_SETTINGS,
 	attachmentFolderAbsolute,
@@ -23,7 +28,11 @@ import {
 	type SharedFolderRule,
 	type SharedVaultSettings,
 } from "./paths";
-import { SharedVaultSettingTab, readVaultAttachmentFolderPath } from "./settings";
+import {
+	SharedVaultSettingTab,
+	openMigratePicker,
+	readVaultAttachmentFolderPath,
+} from "./settings";
 
 type GetAvailablePathForAttachment = (
 	filename: string,
@@ -75,11 +84,7 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 				const rule = matchSharedFolder(file.path, this.settings.sharedFolders);
 				if (!rule) return false;
 				if (!checking) {
-					void this.migrateAttachments(rule).then((result) => {
-						new Notice(
-							`Shared Vault Utils: migrated ${result.moved} attachment${result.moved === 1 ? "" : "s"}`,
-						);
-					});
+					openMigratePicker(this.app, this, rule);
 				}
 				return true;
 			},
@@ -326,13 +331,13 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 	// ----------------------------------------------------------------- migration
 
 	/**
-	 * Collect vault paths of attachments linked from notes under the shared
-	 * folder. Used so migrate still finds files that live in the vault-default
-	 * attachment folder (or elsewhere) after a manual move / failed paste route.
+	 * Map attachment vault paths → notes under the shared folder that link to
+	 * them. Used for migrate grouping and for finding vault-default attachments
+	 * that were linked after a bypass / manual move.
 	 */
-	collectLinkedAttachmentsForSharedFolder(rule: SharedFolderRule): string[] {
+	collectAttachmentNoteRefs(rule: SharedFolderRule): Map<string, string[]> {
 		const folder = normalizeFolderPath(rule.folderPath);
-		const found = new Set<string>();
+		const map = new Map<string, Set<string>>();
 		for (const note of this.app.vault.getMarkdownFiles()) {
 			if (!isPathInsideFolder(note.path, folder)) continue;
 			const cache = this.app.metadataCache.getFileCache(note);
@@ -342,10 +347,26 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 					ref.link,
 					note.path,
 				);
-				if (dest instanceof TFile) found.add(dest.path);
+				if (!(dest instanceof TFile)) continue;
+				const set = map.get(dest.path) ?? new Set<string>();
+				set.add(note.path);
+				map.set(dest.path, set);
 			}
 		}
-		return [...found];
+		const out = new Map<string, string[]>();
+		for (const [path, notes] of map) {
+			out.set(path, [...notes].sort((a, b) => a.localeCompare(b)));
+		}
+		return out;
+	}
+
+	/**
+	 * Collect vault paths of attachments linked from notes under the shared
+	 * folder. Used so migrate still finds files that live in the vault-default
+	 * attachment folder (or elsewhere) after a manual move / failed paste route.
+	 */
+	collectLinkedAttachmentsForSharedFolder(rule: SharedFolderRule): string[] {
+		return [...this.collectAttachmentNoteRefs(rule).keys()];
 	}
 
 	/** Vault paths of attachments that would be migrated for a rule (sorted). */
@@ -355,6 +376,17 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 			rule,
 			this.collectLinkedAttachmentsForSharedFolder(rule),
 		).moves.map((m) => m.from);
+	}
+
+	/** Migratable attachments grouped by referencing note for the picker UI. */
+	listMigratableAttachmentGroups(rule: SharedFolderRule): MigratableGroup[] {
+		const refs = this.collectAttachmentNoteRefs(rule);
+		const paths = planMigration(
+			this.app.vault.getFiles().map((f) => f.path),
+			rule,
+			refs.keys(),
+		).moves.map((m) => m.from);
+		return groupMigratableAttachments(paths, refs);
 	}
 
 	/** Fast in-memory index: count migratable attachments for a rule. */
@@ -374,9 +406,13 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 	/**
 	 * Move migratable attachments into the rule's attachment folder and rewrite
 	 * links in notes that referenced them.
+	 *
+	 * When `onlyPaths` is provided, only those vault paths are moved (still
+	 * subject to the usual migrate eligibility rules).
 	 */
 	async migrateAttachments(
 		rule: SharedFolderRule,
+		onlyPaths?: Iterable<string>,
 	): Promise<{ moved: number; failed: number }> {
 		const allPaths = this.app.vault.getFiles().map((f) => f.path);
 		const plan = planMigration(
@@ -384,7 +420,17 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 			rule,
 			this.collectLinkedAttachmentsForSharedFolder(rule),
 		);
-		return this.applyMovePlan(plan);
+		if (!onlyPaths) return this.applyMovePlan(plan);
+
+		const allow = new Set(
+			[...onlyPaths].map((p) => normalizeFolderPath(p)),
+		);
+		const filtered = {
+			moves: plan.moves.filter((m) => allow.has(normalizeFolderPath(m.from))),
+			count: 0,
+		};
+		filtered.count = filtered.moves.length;
+		return this.applyMovePlan(filtered);
 	}
 
 	/**

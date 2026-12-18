@@ -9,6 +9,7 @@ import {
 } from "obsidian";
 
 import type SharedVaultUtilsPlugin from "./main";
+import type { MigratableGroup } from "./migrate";
 import {
 	DEFAULT_SETTINGS,
 	attachmentFolderAbsolute,
@@ -129,25 +130,37 @@ class UnshareConfirmModal extends Modal {
 	}
 }
 
-/** Full list of migratable attachment paths — filterable + windowed for large sets. */
+type ListRow =
+	| { kind: "header"; group: MigratableGroup; height: number }
+	| { kind: "item"; groupKey: string; path: string; height: number };
+
+/** Selectable, note-grouped migrate picker — filterable + windowed for large sets. */
 class MigratableAttachmentsModal extends Modal {
 	private filter = "";
-	private filtered: string[] = [];
+	private rows: ListRow[] = [];
+	private readonly selected = new Set<string>();
 	private headingEl: HTMLElement | null = null;
 	private statusEl: HTMLElement | null = null;
 	private scroller: HTMLElement | null = null;
 	private spacer: HTMLElement | null = null;
 	private windowEl: HTMLElement | null = null;
-	private readonly rowHeight = 28;
-	private readonly overscan = 8;
+	private migrateBtnEl: HTMLButtonElement | null = null;
+	private readonly itemHeight = 30;
+	private readonly headerHeight = 34;
+	private readonly overscan = 6;
+	private readonly totalCount: number;
 
 	constructor(
 		app: App,
 		private readonly folderPath: string,
-		private readonly paths: string[],
+		private readonly groups: MigratableGroup[],
+		private readonly onMigrate: (paths: string[]) => void | Promise<void>,
 	) {
 		super(app);
-		this.filtered = paths;
+		this.totalCount = groups.reduce((n, g) => n + g.items.length, 0);
+		for (const group of groups) {
+			for (const item of group.items) this.selected.add(item.path);
+		}
 	}
 
 	onOpen(): void {
@@ -156,20 +169,42 @@ class MigratableAttachmentsModal extends Modal {
 		contentEl.addClass("shared-vault-utils-migrate-modal");
 
 		this.headingEl = contentEl.createEl("h2", {
-			text: `Attachments to migrate (${this.paths.length})`,
+			text: `Migrate attachments (${this.totalCount})`,
 		});
 		contentEl.createEl("p", {
-			text: `Outside the inner attachment folder for "${this.folderPath}", or linked from notes there:`,
+			text: `Outside the inner attachment folder for "${this.folderPath}", or linked from notes there. Grouped by the note that references each file.`,
 			cls: "setting-item-description",
 		});
 
 		new Setting(contentEl)
 			.setName("Filter")
-			.setDesc("Narrow the list by path substring.")
+			.setDesc("Narrow by attachment path or note name.")
 			.addText((text) =>
-				text.setPlaceholder("e.g. attachments/ or .png").onChange((value) => {
+				text.setPlaceholder("e.g. Trip.md or .png").onChange((value) => {
 					this.filter = value.trim().toLowerCase();
 					this.applyFilter();
+				}),
+			);
+
+		const bulk = contentEl.createDiv({
+			cls: "shared-vault-utils-migrate-bulk",
+		});
+		new Setting(bulk)
+			.setName("Selection")
+			.addButton((btn) =>
+				btn.setButtonText("Select all").onClick(() => {
+					for (const group of this.groups) {
+						for (const item of group.items) this.selected.add(item.path);
+					}
+					this.refreshSelectionUi();
+					this.renderWindow();
+				}),
+			)
+			.addButton((btn) =>
+				btn.setButtonText("Select none").onClick(() => {
+					this.selected.clear();
+					this.refreshSelectionUi();
+					this.renderWindow();
 				}),
 			);
 
@@ -189,11 +224,22 @@ class MigratableAttachmentsModal extends Modal {
 
 		this.scroller.addEventListener("scroll", () => this.renderWindow());
 
-		this.applyFilter();
-
-		new Setting(contentEl).addButton((btn) =>
-			btn.setButtonText("Close").onClick(() => this.close()),
+		const actions = new Setting(contentEl);
+		actions.addButton((btn) => {
+			btn.setButtonText("Migrate selected")
+				.setCta()
+				.onClick(() => {
+					const paths = [...this.selected];
+					this.close();
+					void this.onMigrate(paths);
+				});
+			this.migrateBtnEl = btn.buttonEl;
+		});
+		actions.addButton((btn) =>
+			btn.setButtonText("Cancel").onClick(() => this.close()),
 		);
+
+		this.applyFilter();
 	}
 
 	onClose(): void {
@@ -203,55 +249,200 @@ class MigratableAttachmentsModal extends Modal {
 		this.scroller = null;
 		this.spacer = null;
 		this.windowEl = null;
+		this.migrateBtnEl = null;
 	}
 
 	private applyFilter(): void {
 		const q = this.filter;
-		this.filtered = q
-			? this.paths.filter((p) => p.toLowerCase().includes(q))
-			: this.paths;
+		this.rows = [];
+		for (const group of this.groups) {
+			const items = q
+				? group.items.filter(
+						(item) =>
+							item.path.toLowerCase().includes(q) ||
+							group.label.toLowerCase().includes(q) ||
+							item.notePaths.some((n) => n.toLowerCase().includes(q)),
+					)
+				: group.items;
+			if (items.length === 0) continue;
+			this.rows.push({
+				kind: "header",
+				group: { ...group, items },
+				height: this.headerHeight,
+			});
+			for (const item of items) {
+				this.rows.push({
+					kind: "item",
+					groupKey: group.key,
+					path: item.path,
+					height: this.itemHeight,
+				});
+			}
+		}
+
+		if (this.scroller) this.scroller.scrollTop = 0;
+		this.refreshSelectionUi();
+		window.requestAnimationFrame(() => this.renderWindow());
+	}
+
+	private refreshSelectionUi(): void {
+		const selected = this.selected.size;
+		const visibleItems = this.rows.filter((r) => r.kind === "item").length;
 		if (this.headingEl) {
 			this.headingEl.setText(
-				`Attachments to migrate (${this.paths.length})`,
+				`Migrate attachments (${selected} of ${this.totalCount} selected)`,
 			);
 		}
 		if (this.statusEl) {
 			this.statusEl.setText(
-				q
-					? `Showing ${this.filtered.length} of ${this.paths.length} (filtered).`
-					: `${this.paths.length} path${this.paths.length === 1 ? "" : "s"}. Scroll to browse; only visible rows are rendered.`,
+				this.filter
+					? `Showing ${visibleItems} of ${this.totalCount} (filtered). ${selected} selected.`
+					: `${this.totalCount} attachment${this.totalCount === 1 ? "" : "s"} in ${this.groups.length} group${this.groups.length === 1 ? "" : "s"}. ${selected} selected.`,
 			);
 		}
-		if (this.scroller) this.scroller.scrollTop = 0;
-		window.requestAnimationFrame(() => this.renderWindow());
+		if (this.migrateBtnEl) {
+			this.migrateBtnEl.textContent =
+				selected === 0
+					? "Migrate selected"
+					: selected === 1
+						? "Migrate 1 selected"
+						: `Migrate ${selected} selected`;
+			this.migrateBtnEl.disabled = selected === 0;
+		}
 	}
 
-	/** Render only the visible slice so tens of thousands of paths stay responsive. */
+	private groupSelectionState(group: MigratableGroup): {
+		all: boolean;
+		some: boolean;
+	} {
+		let selected = 0;
+		for (const item of group.items) {
+			if (this.selected.has(item.path)) selected += 1;
+		}
+		return {
+			all: selected === group.items.length && group.items.length > 0,
+			some: selected > 0 && selected < group.items.length,
+		};
+	}
+
+	private toggleGroup(group: MigratableGroup, checked: boolean): void {
+		for (const item of group.items) {
+			if (checked) this.selected.add(item.path);
+			else this.selected.delete(item.path);
+		}
+		this.refreshSelectionUi();
+		this.renderWindow();
+	}
+
+	private toggleItem(path: string, checked: boolean): void {
+		if (checked) this.selected.add(path);
+		else this.selected.delete(path);
+		this.refreshSelectionUi();
+		this.renderWindow();
+	}
+
+	/** Binary-search the first visible row given cumulative heights. */
+	private rowIndexAtOffset(offset: number): number {
+		let y = 0;
+		for (let i = 0; i < this.rows.length; i++) {
+			const h = this.rows[i]!.height;
+			if (y + h > offset) return i;
+			y += h;
+		}
+		return Math.max(0, this.rows.length - 1);
+	}
+
+	private totalHeight(): number {
+		let h = 0;
+		for (const row of this.rows) h += row.height;
+		return h;
+	}
+
+	private offsetOfRow(index: number): number {
+		let y = 0;
+		for (let i = 0; i < index; i++) y += this.rows[i]!.height;
+		return y;
+	}
+
+	/** Render only the visible slice so thousands of rows stay responsive. */
 	private renderWindow(): void {
 		if (!this.scroller || !this.spacer || !this.windowEl) return;
-		const total = this.filtered.length;
+		const totalH = this.totalHeight();
 		const viewport = this.scroller.clientHeight || 320;
 		const scrollTop = this.scroller.scrollTop;
-		const start = Math.max(
-			0,
-			Math.floor(scrollTop / this.rowHeight) - this.overscan,
-		);
-		const visible = Math.ceil(viewport / this.rowHeight) + this.overscan * 2;
-		const end = Math.min(total, start + visible);
+		let start = this.rowIndexAtOffset(Math.max(0, scrollTop));
+		start = Math.max(0, start - this.overscan);
+		let end = start;
+		let covered = this.offsetOfRow(start);
+		while (end < this.rows.length && covered < scrollTop + viewport) {
+			covered += this.rows[end]!.height;
+			end += 1;
+		}
+		end = Math.min(this.rows.length, end + this.overscan);
 
-		this.spacer.setCssStyles({ height: `${total * this.rowHeight}px` });
+		this.spacer.setCssStyles({ height: `${totalH}px` });
 		this.windowEl.setCssStyles({
-			transform: `translateY(${start * this.rowHeight}px)`,
+			transform: `translateY(${this.offsetOfRow(start)}px)`,
 		});
 		this.windowEl.empty();
+
 		for (let i = start; i < end; i++) {
-			const path = this.filtered[i];
-			if (!path) continue;
-			const row = this.windowEl.createDiv({
-				cls: "shared-vault-utils-list-row",
-			});
-			row.createEl("code", { text: path });
+			const row = this.rows[i];
+			if (!row) continue;
+			if (row.kind === "header") {
+				this.renderHeaderRow(row.group);
+			} else {
+				this.renderItemRow(row.path);
+			}
 		}
+	}
+
+	private renderHeaderRow(group: MigratableGroup): void {
+		if (!this.windowEl) return;
+		const row = this.windowEl.createDiv({
+			cls: "shared-vault-utils-list-row is-group-header",
+		});
+		row.setCssStyles({ height: `${this.headerHeight}px` });
+
+		const state = this.groupSelectionState(group);
+		const label = row.createEl("label", {
+			cls: "shared-vault-utils-list-check",
+		});
+		const input = label.createEl("input", { type: "checkbox" });
+		input.checked = state.all;
+		input.indeterminate = state.some;
+		input.addEventListener("change", () => {
+			this.toggleGroup(group, input.checked);
+		});
+
+		const title = row.createSpan({ cls: "shared-vault-utils-group-title" });
+		if (group.kind === "note") {
+			title.createEl("code", { text: group.label });
+		} else {
+			title.setText(group.label);
+		}
+		row.createSpan({
+			cls: "shared-vault-utils-group-count",
+			text: String(group.items.length),
+		});
+	}
+
+	private renderItemRow(path: string): void {
+		if (!this.windowEl) return;
+		const row = this.windowEl.createDiv({
+			cls: "shared-vault-utils-list-row is-item",
+		});
+		row.setCssStyles({ height: `${this.itemHeight}px` });
+
+		const label = row.createEl("label", {
+			cls: "shared-vault-utils-list-check",
+		});
+		const input = label.createEl("input", { type: "checkbox" });
+		input.checked = this.selected.has(path);
+		input.addEventListener("change", () => {
+			this.toggleItem(path, input.checked);
+		});
+		row.createEl("code", { text: path });
 	}
 }
 
@@ -287,6 +478,39 @@ function existingAttachmentsDescription(
 			});
 		}
 	});
+}
+
+/** Open the selectable migrate picker (used by settings + CLI/commands). */
+export function openMigratePicker(
+	app: App,
+	plugin: SharedVaultUtilsPlugin,
+	rule: SharedFolderRule,
+	onDone?: () => void,
+): void {
+	const groups = plugin.listMigratableAttachmentGroups(rule);
+	new MigratableAttachmentsModal(
+		app,
+		rule.folderPath,
+		groups,
+		async (selected) => {
+			if (selected.length === 0) {
+				new Notice("Shared Vault Utils: no attachments selected.");
+				return;
+			}
+			try {
+				const result = await plugin.migrateAttachments(rule, selected);
+				new Notice(
+					`Shared Vault Utils: migrated ${result.moved} attachment${result.moved === 1 ? "" : "s"}${
+						result.failed ? ` (${result.failed} failed — see console)` : ""
+					}.`,
+				);
+				onDone?.();
+			} catch (err) {
+				console.error("[shared-vault-utils] migration failed", err);
+				new Notice("Shared Vault Utils: migration failed (see console).");
+			}
+		},
+	).open();
 }
 
 export class SharedVaultSettingTab extends PluginSettingTab {
@@ -354,7 +578,8 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 				}),
 		);
 
-		const paths = this.plugin.listMigratableAttachments(rule);
+		const groups = this.plugin.listMigratableAttachmentGroups(rule);
+		const paths = groups.flatMap((g) => g.items.map((i) => i.path));
 		const migration = new Setting(containerEl).setName("Existing attachments");
 
 		if (paths.length === 0) {
@@ -363,25 +588,16 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 			);
 		} else {
 			migration.setDesc(existingAttachmentsDescription(paths, 5));
+			const openPicker = () => {
+				openMigratePicker(this.app, this.plugin, rule, () => this.display());
+			};
 			if (paths.length > 5) {
 				migration.addButton((btn) =>
-					btn.setButtonText(`Show all ${paths.length}`).onClick(() => {
-						new MigratableAttachmentsModal(
-							this.app,
-							rule.folderPath,
-							paths,
-						).open();
-					}),
+					btn.setButtonText(`Show all ${paths.length}`).onClick(openPicker),
 				);
-			} else if (paths.length > 0) {
+			} else {
 				migration.addButton((btn) =>
-					btn.setButtonText("Show list").onClick(() => {
-						new MigratableAttachmentsModal(
-							this.app,
-							rule.folderPath,
-							paths,
-						).open();
-					}),
+					btn.setButtonText("Show list").onClick(openPicker),
 				);
 			}
 			migration.addButton((btn) =>
@@ -392,9 +608,7 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 							: `Migrate ${paths.length} attachments`,
 					)
 					.setCta()
-					.onClick(() => {
-						void this.runMigration(index);
-					}),
+					.onClick(openPicker),
 			);
 		}
 
@@ -501,22 +715,6 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 		}
 	}
 
-	private async runMigration(index: number): Promise<void> {
-		const rule = this.plugin.settings.sharedFolders[index];
-		if (!rule) return;
-		try {
-			const result = await this.plugin.migrateAttachments(rule);
-			new Notice(
-				`Shared Vault Utils: migrated ${result.moved} attachment${result.moved === 1 ? "" : "s"}${
-					result.failed ? ` (${result.failed} failed — see console)` : ""
-				}.`,
-			);
-			this.display();
-		} catch (err) {
-			console.error("[shared-vault-utils] migration failed", err);
-			new Notice("Shared Vault Utils: migration failed (see console).");
-		}
-	}
 }
 
 export { DEFAULT_SETTINGS };

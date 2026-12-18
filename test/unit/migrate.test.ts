@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { planMergeBack, planMigration, rewriteLinksForMove } from "../../src/migrate";
+import {
+	MULTI_REF_GROUP_KEY,
+	UNLINKED_GROUP_KEY,
+	groupMigratableAttachments,
+	planMergeBack,
+	planMigration,
+	rewriteLinksForMove,
+} from "../../src/migrate";
 
 const rule = {
 	folderPath: "Shared/Family",
@@ -85,6 +92,84 @@ describe("planMergeBack", () => {
 				to: "attachments/beach.png",
 			},
 		]);
+	});
+});
+
+describe("groupMigratableAttachments", () => {
+	it("groups by single note, unlinked, and multi-ref (multi last)", () => {
+		const refs = new Map<string, string[]>([
+			["attachments/a.png", ["Shared/Family/Trip.md"]],
+			["attachments/b.png", ["Shared/Family/Trip.md"]],
+			["attachments/c.png", ["Shared/Family/A.md", "Shared/Family/B.md"]],
+			["Shared/Family/orphan.png", []],
+		]);
+		const groups = groupMigratableAttachments(
+			[
+				"attachments/c.png",
+				"attachments/b.png",
+				"Shared/Family/orphan.png",
+				"attachments/a.png",
+			],
+			refs,
+		);
+
+		expect(groups.map((g) => g.key)).toEqual([
+			"Shared/Family/Trip.md",
+			UNLINKED_GROUP_KEY,
+			MULTI_REF_GROUP_KEY,
+		]);
+		expect(groups[0]!.items.map((i) => i.path)).toEqual([
+			"attachments/a.png",
+			"attachments/b.png",
+		]);
+		expect(groups[1]!.label).toBe("Not linked from any note");
+		expect(groups[1]!.items.map((i) => i.path)).toEqual([
+			"Shared/Family/orphan.png",
+		]);
+		expect(groups[2]!.label).toBe("Referenced by multiple notes");
+		expect(groups[2]!.items[0]!.notePaths).toEqual([
+			"Shared/Family/A.md",
+			"Shared/Family/B.md",
+		]);
+	});
+
+	it("stays fast for a few thousand attachments", () => {
+		const paths: string[] = [];
+		const refs = new Map<string, string[]>();
+		const n = 4000;
+		for (let i = 0; i < n; i++) {
+			const path = `attachments/stress-${String(i).padStart(4, "0")}.png`;
+			paths.push(path);
+			if (i % 17 === 0) {
+				refs.set(path, [
+					`Shared/Family/Note-${i % 40}.md`,
+					`Shared/Family/Note-${(i + 3) % 40}.md`,
+				]);
+			} else if (i % 11 === 0) {
+				refs.set(path, []);
+			} else {
+				refs.set(path, [`Shared/Family/Note-${i % 40}.md`]);
+			}
+		}
+		const t0 = performance.now();
+		const groups = groupMigratableAttachments(paths, refs);
+		const groupMs = performance.now() - t0;
+		const plan = planMigration(
+			[
+				...paths,
+				"Shared/Family/Trip.md",
+				"Shared/Family/vkphomeagent_attachments/keep.png",
+			],
+			rule,
+			paths,
+		);
+		const planMs = performance.now() - t0 - groupMs;
+		const total = groups.reduce((sum, g) => sum + g.items.length, 0);
+		expect(total).toBe(n);
+		expect(plan.count).toBe(n);
+		expect(groups.some((g) => g.key === MULTI_REF_GROUP_KEY)).toBe(true);
+		expect(groupMs).toBeLessThan(250);
+		expect(planMs).toBeLessThan(250);
 	});
 });
 
