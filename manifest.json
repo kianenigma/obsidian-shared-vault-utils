@@ -1,7 +1,7 @@
 {
 	"id": "shared-vault-utils",
 	"name": "Shared Vault Utils",
-	"version": "0.1.0",
+	"version": "0.1.0-beta.1",
 	"minAppVersion": "1.5.7",
 	"description": "For folders you share with someone else, route new attachments into an inner attachment folder they can see, and migrate existing ones.",
 	"author": "Kian Paimani",

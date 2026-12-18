@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-shared-vault-utils",
-	"version": "0.1.0",
+	"version": "0.1.0-beta.1",
 	"description": "Route Obsidian attachments into per-shared-folder attachment directories so co-located vault shares stay complete",
 	"main": "main.js",
 	"type": "module",
