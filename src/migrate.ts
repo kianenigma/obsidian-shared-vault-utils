@@ -124,6 +124,7 @@ export function planMigration(
 	allFilePaths: string[],
 	rule: SharedFolderRule,
 	linkedAttachmentPaths: Iterable<string> = [],
+	rules: SharedFolderRule[] = [rule],
 ): MigrationPlan {
 	const destFolder = attachmentFolderAbsolute(rule);
 	const existing = lowercasePathSet(allFilePaths);
@@ -133,7 +134,9 @@ export function planMigration(
 	const moves: MigrationMove[] = [];
 
 	const candidates = allFilePaths
-		.filter((p) => shouldMigrateAttachment(p, rule, linked.has(normalizeFolderPath(p))))
+		.filter((p) =>
+			shouldMigrateAttachment(p, rule, linked.has(normalizeFolderPath(p)), rules),
+		)
 		.sort((a, b) => a.localeCompare(b));
 
 	for (const from of candidates) {
@@ -177,93 +180,44 @@ export function planMergeBack(
 	return { moves, count: moves.length };
 }
 
+/** One link occurrence to replace, by character offsets into the note. */
+export interface LinkEdit {
+	start: number;
+	end: number;
+	/** Text expected at [start, end); the edit is skipped if it differs. */
+	original: string;
+	replacement: string;
+}
+
 /**
- * Rewrite markdown/wiki links that pointed at a moved attachment.
- * Handles:
- * - `[[old.png]]` / `[[folder/old.png]]` / `[[old.png|alias]]`
- * - `![[...]]` embeds
- * - `[text](old.png)` / `[text](folder/old.png)` markdown links
+ * Apply link edits (from Obsidian's metadata cache positions) to note text.
  *
- * Relative and vault-absolute path forms of `from` are rewritten to a path
- * relative to `noteDir` when possible, otherwise the vault-absolute `to`.
+ * Offset-based instead of regex-based so every link form Obsidian resolves —
+ * relative markdown links, `../`, aliases, sizes, headings — is handled the
+ * same way Obsidian's own rename updater does. Edits whose `original` no
+ * longer matches the text (note changed since it was indexed) are skipped
+ * rather than corrupting the note.
  */
-export function rewriteLinksForMove(
+export function applyLinkEdits(
 	content: string,
-	from: string,
-	to: string,
-	noteDir: string,
-): string {
-	const fromNorm = normalizeFolderPath(from);
-	const toNorm = normalizeFolderPath(to);
-	const fromName = basename(fromNorm);
-	const toRelative = relativePath(noteDir, toNorm);
-
-	const candidates = linkTargetsFor(fromNorm);
-
-	let result = content;
-
-	// Wikilinks / embeds: [[path]] or [[path|alias]]
-	result = result.replace(
-		/(!?\[\[)([^\]|#]+)((?:#[^\]|]*)?)((?:\|[^\]]*)?)(\]\])/g,
-		(match, open: string, target: string, hash: string, alias: string, close: string) => {
-			const cleaned = normalizeFolderPath(target.trim());
-			if (!candidates.has(cleaned) && cleaned !== fromName) return match;
-			const newTarget = toRelative.includes("/") ? toRelative : basename(toNorm);
-			return `${open}${newTarget}${hash}${alias}${close}`;
-		},
-	);
-
-	// Markdown links: [text](path) — skip external URLs
-	result = result.replace(
-		/(!?\[[^\]]*\])\(([^)]+)\)/g,
-		(match, label: string, url: string) => {
-			const raw = url.trim();
-			if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return match; // http:, app:, etc.
-			const cleaned = normalizeFolderPath(decodeURIComponent(raw.split("#")[0] ?? raw));
-			if (!candidates.has(cleaned) && cleaned !== fromName) return match;
-			const encoded = encodeURI(toRelative.includes("/") ? toRelative : basename(toNorm));
-			return `${label}(${encoded})`;
-		},
-	);
-
-	return result;
-}
-
-function basename(path: string): string {
-	const i = path.lastIndexOf("/");
-	return i >= 0 ? path.slice(i + 1) : path;
-}
-
-function relativePath(fromDir: string, toPath: string): string {
-	const from = normalizeFolderPath(fromDir);
-	const to = normalizeFolderPath(toPath);
-	if (!from) return to;
-
-	const fromParts = from.split("/");
-	const toParts = to.split("/");
-
-	let common = 0;
-	while (
-		common < fromParts.length &&
-		common < toParts.length &&
-		fromParts[common] === toParts[common]
-	) {
-		common += 1;
+	edits: LinkEdit[],
+): { content: string; applied: number; skipped: number } {
+	const sorted = [...edits].sort((a, b) => b.start - a.start);
+	let out = content;
+	let applied = 0;
+	let skipped = 0;
+	let lastStart = Number.POSITIVE_INFINITY;
+	for (const edit of sorted) {
+		if (
+			edit.end > lastStart ||
+			out.slice(edit.start, edit.end) !== edit.original
+		) {
+			skipped += 1;
+			continue;
+		}
+		out = out.slice(0, edit.start) + edit.replacement + out.slice(edit.end);
+		lastStart = edit.start;
+		applied += 1;
 	}
-
-	const ups = fromParts.length - common;
-	const downs = toParts.slice(common);
-	if (ups === 0) return downs.join("/");
-	const prefix: string[] = [];
-	for (let i = 0; i < ups; i++) prefix.push("..");
-	return prefix.concat(downs).join("/");
-}
-
-/** Path forms a note might use to refer to `from`. */
-function linkTargetsFor(from: string): Set<string> {
-	const set = new Set<string>();
-	const norm = normalizeFolderPath(from);
-	set.add(norm);
-	set.add(basename(norm));
-	return set;
+	return { content: out, applied, skipped };
 }

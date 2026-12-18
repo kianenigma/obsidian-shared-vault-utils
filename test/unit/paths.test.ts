@@ -4,13 +4,16 @@ import {
 	attachmentFolderAbsolute,
 	defaultAttachmentFolderName,
 	detectOsUsername,
+	isAttachmentExtension,
 	isMigratableAttachment,
 	isPathInsideFolder,
 	isSharedInnerAttachment,
 	matchSharedFolder,
 	normalizeFolderPath,
 	resolveVaultDefaultAttachmentFolder,
-	ruleForAutoRelocateOnCreate,
+	isInsidePeerAttachmentFolder,
+	isPeerAttachmentFolderName,
+	ruleForLinkedNewAttachment,
 	shouldMigrateAttachment,
 	uniquePathInFolder,
 	vaultAttachmentFolderBasename,
@@ -151,49 +154,101 @@ describe("isMigratableAttachment / shouldMigrateAttachment", () => {
 	});
 });
 
-describe("ruleForAutoRelocateOnCreate", () => {
-	const rules = [
-		{ folderPath: "Shared/Family", attachmentFolder: "vkphomeagent_attachments" },
-	];
-
-	it("relocates vault-default attachments while a shared note is active", () => {
-		const hit = ruleForAutoRelocateOnCreate(
-			"attachments/drop.png",
-			"Shared/Family/Trip.md",
-			rules,
-			"attachments",
-		);
-		expect(hit?.folderPath).toBe("Shared/Family");
+describe("isAttachmentExtension", () => {
+	it("treats Obsidian documents as non-attachments", () => {
+		for (const ext of ["md", "canvas", "base"]) {
+			expect(isAttachmentExtension(ext)).toBe(false);
+		}
+		expect(isAttachmentExtension("png")).toBe(true);
+		expect(isAttachmentExtension("pdf")).toBe(true);
 	});
 
-	it("relocates files dropped into the shared tree outside the inner folder", () => {
-		const hit = ruleForAutoRelocateOnCreate(
-			"Shared/Family/drop.png",
-			"Shared/Family/Trip.md",
-			rules,
-			"attachments",
-		);
-		expect(hit?.folderPath).toBe("Shared/Family");
+	it("never migrates a canvas sitting in the shared folder", () => {
+		const rule = { folderPath: "Shared/Family", attachmentFolder: "kian_attachments" };
+		expect(isMigratableAttachment("Shared/Family/Board.canvas", rule)).toBe(false);
+	});
+});
+
+describe("peer attachment folders", () => {
+	const rule = { folderPath: "Shared/Family", attachmentFolder: "kian_attachments" };
+
+	it("recognizes another person's {user}_{base} folder", () => {
+		expect(isPeerAttachmentFolderName("alice_attachments", rule)).toBe(true);
+		expect(isPeerAttachmentFolderName("kian_attachments", rule)).toBe(false);
+		expect(isPeerAttachmentFolderName("attachments", rule)).toBe(false);
+		expect(isPeerAttachmentFolderName("Photos", rule)).toBe(false);
 	});
 
-	it("ignores files already in the inner folder", () => {
+	it("never migrates files out of a peer's folder", () => {
+		const peerFile = "Shared/Family/alice_attachments/sunset.png";
+		expect(isInsidePeerAttachmentFolder(peerFile, rule)).toBe(true);
+		expect(isMigratableAttachment(peerFile, rule)).toBe(false);
+		// Even when one of my shared notes embeds it.
+		expect(shouldMigrateAttachment(peerFile, rule, true)).toBe(false);
+	});
+});
+
+describe("nested and sibling shared folders", () => {
+	const outer = { folderPath: "Shared", attachmentFolder: "kian_attachments" };
+	const inner = { folderPath: "Shared/Family", attachmentFolder: "kian_attachments" };
+	const work = { folderPath: "Work", attachmentFolder: "kian_attachments" };
+	const rules = [outer, inner, work];
+
+	it("leaves a nested shared folder's files to that folder's rule", () => {
+		expect(isMigratableAttachment("Shared/Family/pic.png", outer, rules)).toBe(false);
+		expect(isMigratableAttachment("Shared/Family/pic.png", inner, rules)).toBe(true);
+		expect(isMigratableAttachment("Shared/pic.png", outer, rules)).toBe(true);
+	});
+
+	it("does not pull a linked file out of another shared folder", () => {
+		expect(shouldMigrateAttachment("Work/chart.png", inner, true, rules)).toBe(false);
+		expect(shouldMigrateAttachment("attachments/chart.png", inner, true, rules)).toBe(
+			true,
+		);
+	});
+});
+
+describe("ruleForLinkedNewAttachment (create safety net)", () => {
+	const family = { folderPath: "Shared/Family", attachmentFolder: "kian_attachments" };
+	const work = { folderPath: "Work", attachmentFolder: "kian_attachments" };
+	const rules = [family, work];
+
+	it("relocates a new vault-default file once a shared note links it", () => {
 		expect(
-			ruleForAutoRelocateOnCreate(
-				"Shared/Family/vkphomeagent_attachments/ok.png",
-				"Shared/Family/Trip.md",
-				rules,
-				"attachments",
-			),
+			ruleForLinkedNewAttachment("attachments/drop.png", ["Shared/Family/Trip.md"], rules)
+				?.folderPath,
+		).toBe("Shared/Family");
+	});
+
+	it("ignores a new file nobody links (e.g. a private paste arriving via sync)", () => {
+		expect(ruleForLinkedNewAttachment("attachments/drop.png", [], rules)).toBeNull();
+	});
+
+	it("ignores a new file only private notes link", () => {
+		expect(
+			ruleForLinkedNewAttachment("attachments/drop.png", ["Private/Solo.md"], rules),
 		).toBeNull();
 	});
 
-	it("ignores creates when the active note is not shared", () => {
+	it("ignores files already inside a shared tree (peer files, explorer drops)", () => {
 		expect(
-			ruleForAutoRelocateOnCreate(
-				"attachments/drop.png",
-				"Private/Solo.md",
+			ruleForLinkedNewAttachment(
+				"Shared/Family/alice_attachments/x.png",
+				["Shared/Family/Trip.md"],
 				rules,
-				"attachments",
+			),
+		).toBeNull();
+		expect(
+			ruleForLinkedNewAttachment("Shared/Family/drop.png", ["Shared/Family/Trip.md"], rules),
+		).toBeNull();
+	});
+
+	it("does nothing when notes of two different shared folders link it", () => {
+		expect(
+			ruleForLinkedNewAttachment(
+				"attachments/x.png",
+				["Shared/Family/Trip.md", "Work/Plan.md"],
+				rules,
 			),
 		).toBeNull();
 	});

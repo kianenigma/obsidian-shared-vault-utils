@@ -23,8 +23,18 @@ export const DEFAULT_SETTINGS: SharedVaultSettings = {
 	sharedFolders: [],
 };
 
-/** Common markdown extensions we never treat as attachments. */
-const MARKDOWN_EXTENSIONS = new Set(["md", "mdown", "markdown"]);
+/**
+ * Extensions that are Obsidian documents rather than attachments: markdown,
+ * canvases and bases live beside notes on purpose and must never be moved
+ * into an attachment folder.
+ */
+const NON_ATTACHMENT_EXTENSIONS = new Set([
+	"md",
+	"mdown",
+	"markdown",
+	"canvas",
+	"base",
+]);
 
 /**
  * Normalize a vault-relative folder path: trim, strip leading/trailing
@@ -215,57 +225,109 @@ export function splitFilename(filename: string): { basename: string; extension: 
 	};
 }
 
-/** True when a file extension looks like an attachment (not markdown). */
+/** True when a file extension looks like an attachment (not a note/canvas/base). */
 export function isAttachmentExtension(extension: string): boolean {
 	const ext = extension.toLowerCase().replace(/^\./, "");
 	if (!ext) return false;
-	return !MARKDOWN_EXTENSIONS.has(ext);
+	return !NON_ATTACHMENT_EXTENSIONS.has(ext);
+}
+
+function hasAttachmentExtension(filePath: string): boolean {
+	const name = filePath.slice(filePath.lastIndexOf("/") + 1);
+	const lastDot = name.lastIndexOf(".");
+	if (lastDot <= 0) return false;
+	return isAttachmentExtension(name.slice(lastDot + 1));
 }
 
 /**
- * Decide whether a vault file path counts as a "migratable attachment" for a
- * shared folder by location alone: under the shared folder, not markdown, and
- * not already inside the configured attachment subfolder.
+ * True when a folder name looks like *another person's* inner attachment
+ * folder, following the same `{user}_{base}` convention this plugin uses.
+ *
+ * Example: my folder is `kian_attachments` → `alice_attachments` is a peer
+ * folder. Peers' files must never be pulled into my folder: they are already
+ * shared, and moving them would break the other person's vault layout.
  */
-export function isMigratableAttachment(
+export function isPeerAttachmentFolderName(
+	segment: string,
+	rule: SharedFolderRule,
+): boolean {
+	const inner = normalizeFolderPath(rule.attachmentFolder);
+	const mine = inner.slice(inner.lastIndexOf("/") + 1);
+	if (!segment || segment === mine) return false;
+	const underscore = mine.indexOf("_");
+	const suffix = (underscore >= 0 ? mine.slice(underscore + 1) : mine).toLowerCase();
+	if (!suffix) return false;
+	const s = segment.toLowerCase();
+	return s.length > suffix.length + 1 && s.endsWith(`_${suffix}`);
+}
+
+/** True when `filePath` sits inside a peer attachment folder of the rule's tree. */
+export function isInsidePeerAttachmentFolder(
 	filePath: string,
 	rule: SharedFolderRule,
 ): boolean {
 	const folder = normalizeFolderPath(rule.folderPath);
 	const file = normalizeFolderPath(filePath);
+	if (!isPathInsideFolder(file, folder) || file === folder) return false;
+	const rel = folder ? file.slice(folder.length + 1) : file;
+	const dirs = rel.split("/").slice(0, -1);
+	return dirs.some((d) => isPeerAttachmentFolderName(d, rule));
+}
+
+/**
+ * Location-only check: an attachment under the shared folder, outside my
+ * inner folder, not in a nested shared folder (that rule owns it), and not in
+ * a peer's attachment folder.
+ */
+export function isMigratableAttachment(
+	filePath: string,
+	rule: SharedFolderRule,
+	rules: SharedFolderRule[] = [rule],
+): boolean {
+	const folder = normalizeFolderPath(rule.folderPath);
+	const file = normalizeFolderPath(filePath);
 	if (!isPathInsideFolder(file, folder)) return false;
-
-	const lastDot = file.lastIndexOf(".");
-	if (lastDot < 0) return false;
-	const ext = file.slice(lastDot + 1);
-	if (!isAttachmentExtension(ext)) return false;
-
-	const dest = attachmentFolderAbsolute(rule);
-	if (isPathInsideFolder(file, dest)) return false;
-
+	if (!hasAttachmentExtension(file)) return false;
+	if (isPathInsideFolder(file, attachmentFolderAbsolute(rule))) return false;
+	if (!ownsPath(file, rule, rules)) return false;
+	if (isInsidePeerAttachmentFolder(file, rule)) return false;
 	return true;
+}
+
+/** True when `rule` is the most specific shared rule covering `filePath`. */
+function ownsPath(
+	filePath: string,
+	rule: SharedFolderRule,
+	rules: SharedFolderRule[],
+): boolean {
+	const owner = matchSharedFolder(filePath, rules);
+	return (
+		!!owner &&
+		normalizeFolderPath(owner.folderPath) === normalizeFolderPath(rule.folderPath)
+	);
 }
 
 /**
  * True when an attachment should be pulled into the shared attachment folder:
- * either it sits under the shared folder outside the inner folder, or it is
- * linked from a shared note and currently lives elsewhere (e.g. the vault
- * default `attachments/` folder after a manual move).
+ * either it sits in the shared tree (see {@link isMigratableAttachment}), or
+ * it is linked from a note of this shared folder and currently lives outside
+ * every shared folder (e.g. the vault-default `attachments/` folder after a
+ * manual move). Files inside *other* shared folders are left alone so they
+ * stay visible to that folder's peers.
  */
 export function shouldMigrateAttachment(
 	filePath: string,
 	rule: SharedFolderRule,
 	linkedFromSharedNote: boolean,
+	rules: SharedFolderRule[] = [rule],
 ): boolean {
 	const file = normalizeFolderPath(filePath);
-	const lastDot = file.lastIndexOf(".");
-	if (lastDot < 0) return false;
-	if (!isAttachmentExtension(file.slice(lastDot + 1))) return false;
-
-	const dest = attachmentFolderAbsolute(rule);
-	if (isPathInsideFolder(file, dest)) return false;
-
-	if (isMigratableAttachment(file, rule)) return true;
+	if (!hasAttachmentExtension(file)) return false;
+	if (isPathInsideFolder(file, attachmentFolderAbsolute(rule))) return false;
+	if (isPathInsideFolder(file, rule.folderPath)) {
+		return isMigratableAttachment(file, rule, rules);
+	}
+	if (matchSharedFolder(file, rules)) return false;
 	return linkedFromSharedNote;
 }
 
@@ -280,46 +342,40 @@ export function isSharedInnerAttachment(
 	const file = normalizeFolderPath(filePath);
 	const dest = attachmentFolderAbsolute(rule);
 	if (!isPathInsideFolder(file, dest) || file === dest) return false;
-	const lastDot = file.lastIndexOf(".");
-	if (lastDot < 0) return false;
-	return isAttachmentExtension(file.slice(lastDot + 1));
+	return hasAttachmentExtension(file);
 }
 
 /**
- * Decide whether a newly created vault file should be auto-relocated into a
- * shared inner attachment folder.
+ * Create safety net decision. A file that was written without asking our
+ * path resolvers (another plugin, a sync client, a phone without the plugin)
+ * is relocated only when *all* of these hold:
  *
- * Used as a safety net for entry points that bypass the path resolvers
- * (file-explorer drops into the shared tree, downloads into the vault-default
- * attachment folder while a shared note is active, etc.).
+ * - it is an attachment and lives outside every shared folder (anything
+ *   already in a shared tree is visible to peers — leave it where the user or
+ *   peer put it);
+ * - notes link to it, and every linking note that is in a shared folder
+ *   belongs to the same rule (ambiguous → do nothing).
  *
- * Returns the matching rule when relocation should happen, otherwise null.
+ * Merely *being created while a shared note is open* is not enough: that
+ * would hijack private attachments arriving via sync.
  */
-export function ruleForAutoRelocateOnCreate(
+export function ruleForLinkedNewAttachment(
 	filePath: string,
-	activeNotePath: string | null | undefined,
+	linkingNotePaths: Iterable<string>,
 	rules: SharedFolderRule[],
-	vaultDefaultAttachmentFolder: string,
 ): SharedFolderRule | null {
-	const rule = matchSharedFolder(activeNotePath, rules);
-	if (!rule) return null;
-
 	const file = normalizeFolderPath(filePath);
-	const lastDot = file.lastIndexOf(".");
-	if (lastDot < 0) return null;
-	if (!isAttachmentExtension(file.slice(lastDot + 1))) return null;
+	if (!hasAttachmentExtension(file)) return null;
+	if (matchSharedFolder(file, rules)) return null;
 
-	const dest = attachmentFolderAbsolute(rule);
-	if (isPathInsideFolder(file, dest)) return null;
-
-	const vaultDefault = normalizeFolderPath(vaultDefaultAttachmentFolder);
-	const inVaultDefault =
-		!!vaultDefault &&
-		(file === vaultDefault || file.startsWith(`${vaultDefault}/`));
-	const inSharedTree = isPathInsideFolder(file, rule.folderPath);
-
-	if (!inVaultDefault && !inSharedTree) return null;
-	return rule;
+	let found: SharedFolderRule | null = null;
+	for (const note of linkingNotePaths) {
+		const rule = matchSharedFolder(note, rules);
+		if (!rule) continue;
+		if (found && found.folderPath !== rule.folderPath) return null;
+		found = rule;
+	}
+	return found;
 }
 
 /**

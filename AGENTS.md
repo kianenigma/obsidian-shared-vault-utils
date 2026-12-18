@@ -20,7 +20,8 @@ Obsidian can introduce an attachment in several ways. Cover each:
 | **Paste** into editor | Cmd/Ctrl-V image/file | `app.saveAttachment` → `vault.getAvailablePathForAttachments` → `createBinary` | Patch vault resolver **and** `app.saveAttachment` |
 | **Drag-drop into editor** | Drop OS file onto open note | Same path resolver as paste (then embed) | Patch vault resolver |
 | **Plugin / command helper** | Other plugins, “download attachment”, etc. | `fileManager.getAvailablePathForAttachment` | Patch FileManager helper |
-| **File-explorer / Finder drop into vault folder** | Drop into `attachments/` or into `Shared/Family/` in the sidebar / OS | Direct `vault.create` / `createBinary` — **no** path resolver | `vault.on("create")` safety net auto-relocates when a shared note is active |
+| **Bypass writers** | Other plugins, sync from a device without the plugin | Direct `vault.create` / `createBinary` — **no** path resolver | Create safety net: relocates a new file outside shared folders **only once a shared note links it** (UJ4) |
+| **File-explorer / Finder drop into the shared folder** | Drop into `Shared/Family/` in the sidebar / OS | Direct create | Left where the user put it (already visible to peers); Migrate lists it |
 | **Manual move afterward** | User drags file out of the inner folder | N/A | **Migrate** indexes linked + in-tree attachments |
 
 ### Critical implementation fact (do not regress)
@@ -40,6 +41,27 @@ real pastes (regression that shipped once).
 
 The create safety net is the backstop for anything that writes a file without
 asking those resolvers.
+
+### Invariants (do not regress)
+
+- **Never move a file just because a shared note is open.** iCloud / Obsidian
+  Sync deliver files into `attachments/` all the time; hijacking them would
+  expose private attachments to the other person. The safety net needs a link
+  from a shared note (shipped once without this; `git checkout` of the fixture
+  reproduced the leak).
+- **Register `vault.on("create")` inside `onLayoutReady`.** Obsidian emits
+  `create` for every existing file while the vault loads.
+- **Never touch a peer's folder.** Folders under the shared tree named
+  `{someone}_{same-suffix}` (e.g. `alice_attachments`) belong to the other
+  person: excluded from Migrate and the safety net.
+- **Never treat `.canvas` / `.base` as attachments.**
+- **Move with `vault.rename` + our own offset-based link edits**, not
+  `fileManager.renameFile`: the latter pops an "Update links?" dialog per file
+  when *Automatically update internal links* is off (Obsidian's default).
+  Link positions come from the metadata cache, captured before moving, and
+  each edit is skipped if the text at that offset changed.
+- **Nested / sibling shared folders:** a file belongs to the longest matching
+  rule. Migrate for one rule never pulls files out of another shared folder.
 
 Verify with Obsidian CLI from `test-vault/`:
 
@@ -83,23 +105,28 @@ obsidian eval code="(async()=>{const b=new Uint8Array([137,80,78,71,13,10,26,10,
 2. Paste/drop.
 3. File uses Obsidian’s normal attachment setting unchanged.
 
-### UJ4 — Bypass write into vault-default / shared tree (create safety net)
+### UJ4 — Bypass write, then linked from a shared note (create safety net)
 
-1. Shared note is active.
-2. A new attachment file appears in the vault-default attachment folder **or**
-   under the shared folder outside the inner folder (e.g. file-explorer drop).
-3. Plugin auto-moves it into the inner attachment folder and rewrites links.
+1. A new attachment appears **outside every shared folder** (e.g. vault-default
+   `attachments/`) without going through our resolvers.
+2. Within 60 s a note in exactly one shared folder links/embeds it.
+3. Plugin moves it into that folder's inner attachment folder and updates links.
+4. A new file that no shared note links (private paste synced from a phone)
+   is **never** moved, regardless of which note is open.
 
-**Check (automated):** e2e `auto-relocates a file created in the vault-default folder`.
+**Check (automated):** e2e `relocates a bypass-written file once a shared note
+links it` and `never moves an unlinked file … (sync safety)`.
 
 ### UJ5 — Migrate existing attachments into the shared inner folder
 
-Settings shows a count and **Migrate N attachments** when either:
+Settings shows "N attachments are outside the shared folder", up to 5 example
+chips, and **Review and move…** (opens the picker) when either:
 
 - An attachment file sits **under the shared folder** but **outside** the inner
-  attachment folder, **or**
+  attachment folder (excluding peers' folders and nested shared folders), **or**
 - An attachment is **linked from a note in the shared folder** but currently
-  lives elsewhere (especially the vault-default `attachments/` folder).
+  lives outside every shared folder (especially the vault-default
+  `attachments/` folder).
 
 This second case covers pastes that happened before routing worked, and manual
 moves from the shared inner folder back to the vault default folder.
@@ -111,15 +138,18 @@ use **Not linked from any note**. Filter + windowed rendering keep long lists
 responsive.
 
 **Check:** after moving a linked image back to `attachments/`, reopening
-settings must show Migrate again.
+settings must show the pending strip again. Migrating with *Automatically
+update internal links* off must show **no** dialog and must fix relative
+markdown links (e2e `migrates without link prompts…`).
 
 ### UJ6 — Remove (unshare) a folder
 
-1. Settings → **Remove shared folder**.
-2. Modal asks to confirm.
+1. Settings → trash icon on the folder card.
+2. Modal asks to confirm ("Stop sharing this folder?").
 3. If the inner attachment folder has files, offer:
-   - **Merge attachments back** to the vault default attachment folder, then remove; or
-   - **Remove, leave attachments where they are**.
+   - **Move N back, stop sharing** — each file goes where Obsidian's *original*
+     resolver would put it (respects `/attachments`, `./`, `./sub`); or
+   - **Leave files, stop sharing**.
 4. After remove, new pastes in that folder use the vault default again.
 
 ### UJ7 — Nested shared folders

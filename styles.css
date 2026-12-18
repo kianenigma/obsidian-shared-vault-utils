@@ -1,12 +1,332 @@
+/*
+ * Shared Vault Utils
+ *
+ * Built only from Obsidian theme variables so it follows any theme, light or
+ * dark. The one expressive element is the route line: the final vault path
+ * in the monospace face, with the inner folder editable in place. Everything
+ * around it stays quiet.
+ */
+
+.shared-vault-utils-muted {
+	color: var(--text-muted);
+}
+
+/* ---------------------------------------------------------------- settings */
+
+.shared-vault-utils-intro {
+	max-width: 62ch;
+	margin-bottom: var(--size-4-6);
+}
+
+.shared-vault-utils-intro p {
+	margin: 0 0 var(--size-4-2);
+	line-height: var(--line-height-normal);
+}
+
+.shared-vault-utils-intro code {
+	font-size: 0.9em;
+}
+
+.shared-vault-utils-rules {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-4);
+}
+
+.shared-vault-utils-rule {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	background: var(--background-primary-alt);
+	overflow: hidden;
+}
+
+.shared-vault-utils-rule-head {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-3) var(--size-4-3) 0 var(--size-4-4);
+}
+
+.shared-vault-utils-rule-icon {
+	display: inline-flex;
+	color: var(--text-accent);
+}
+
+.shared-vault-utils-rule-icon svg {
+	width: var(--icon-m);
+	height: var(--icon-m);
+}
+
+.shared-vault-utils-rule-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-weight: var(--font-semibold);
+	font-size: var(--font-ui-medium);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.shared-vault-utils-rule-remove {
+	color: var(--text-faint);
+}
+
+.shared-vault-utils-rule-remove:hover {
+	color: var(--text-error);
+}
+
+/* The route line — the memorable bit. */
+.shared-vault-utils-route {
+	padding: var(--size-4-3) var(--size-4-4) var(--size-4-4);
+}
+
+.shared-vault-utils-route-label {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	margin-bottom: var(--size-4-1);
+}
+
+.shared-vault-utils-route-path {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	row-gap: var(--size-2-2);
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-medium);
+	line-height: 1.5;
+	cursor: text;
+	word-break: break-all;
+}
+
+.shared-vault-utils-route-path input[type="text"] {
+	font: inherit;
+	color: var(--text-accent);
+	background: transparent;
+	border: none;
+	border-bottom: 1.5px dashed var(--text-accent);
+	border-radius: 0;
+	padding: 0 1px;
+	height: auto;
+	max-width: 100%;
+	box-shadow: none;
+}
+
+.shared-vault-utils-route-path input[type="text"]:hover {
+	background: var(--background-modifier-hover);
+}
+
+.shared-vault-utils-route-path input[type="text"]:focus,
+.shared-vault-utils-route-path input[type="text"]:focus-visible {
+	border-bottom-style: solid;
+	background: var(--background-modifier-form-field);
+	box-shadow: none;
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: 2px;
+}
+
+.shared-vault-utils-route-hint {
+	margin-top: var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+}
+
+.shared-vault-utils-route-hint.is-error {
+	color: var(--text-error);
+}
+
+/* Status strip: clean (quiet) or pending (accent rail). */
+.shared-vault-utils-status {
+	border-top: 1px solid var(--background-modifier-border);
+	padding: var(--size-4-3) var(--size-4-4);
+	font-size: var(--font-ui-small);
+}
+
+.shared-vault-utils-status.is-clean {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	color: var(--text-muted);
+}
+
+.shared-vault-utils-status.is-clean .shared-vault-utils-status-icon {
+	color: var(--color-green);
+}
+
+.shared-vault-utils-status.is-pending {
+	background: hsla(var(--interactive-accent-hsl), 0.07);
+	box-shadow: inset 3px 0 0 var(--interactive-accent);
+}
+
+.shared-vault-utils-status-top {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	flex-wrap: wrap;
+}
+
+.shared-vault-utils-status-icon {
+	display: inline-flex;
+	color: var(--text-accent);
+}
+
+.shared-vault-utils-status-icon svg {
+	width: var(--icon-s);
+	height: var(--icon-s);
+}
+
+.shared-vault-utils-status-text {
+	flex: 1 1 14rem;
+	color: var(--text-normal);
+	font-weight: var(--font-medium);
+}
+
+.shared-vault-utils-examples {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-2-3);
+	margin-top: var(--size-4-3);
+}
+
+.shared-vault-utils-chip {
+	display: inline-flex;
+	max-width: 100%;
+	min-width: 0;
+	padding: var(--size-2-1) var(--size-4-2);
+	border-radius: var(--radius-s);
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+button.shared-vault-utils-chip.is-more {
+	height: auto;
+	font-family: var(--font-interface);
+	color: var(--text-accent);
+	background: transparent;
+	box-shadow: none;
+	cursor: pointer;
+}
+
+button.shared-vault-utils-chip.is-more:hover {
+	background: var(--background-modifier-hover);
+}
+
+.shared-vault-utils-path-dir {
+	color: var(--text-faint);
+}
+
+.shared-vault-utils-path-name {
+	color: var(--text-normal);
+}
+
+.shared-vault-utils-chip .shared-vault-utils-path-dir {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	flex-shrink: 1;
+	min-width: 0;
+}
+
+.shared-vault-utils-chip .shared-vault-utils-path-name {
+	flex-shrink: 0;
+}
+
+/* Empty state + add button. */
+.shared-vault-utils-empty {
+	text-align: center;
+	padding: var(--size-4-8) var(--size-4-4);
+	border: 1px dashed var(--background-modifier-border);
+	border-radius: var(--radius-l);
+}
+
+.shared-vault-utils-empty p {
+	margin: var(--size-4-1) 0;
+}
+
+.shared-vault-utils-empty-icon {
+	display: inline-flex;
+	color: var(--text-faint);
+	margin-bottom: var(--size-4-2);
+}
+
+.shared-vault-utils-empty-icon svg {
+	width: 32px;
+	height: 32px;
+}
+
+.shared-vault-utils-add {
+	display: flex;
+	justify-content: flex-start;
+	margin-top: var(--size-4-4);
+}
+
+.shared-vault-utils-add button {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+
+.shared-vault-utils-btn-icon {
+	display: inline-flex;
+}
+
+.shared-vault-utils-btn-icon svg {
+	width: var(--icon-s);
+	height: var(--icon-s);
+}
+
+/* ------------------------------------------------------------ migrate picker */
+
+.modal.shared-vault-utils-migrate-modal {
+	width: min(760px, calc(100vw - 2 * var(--size-4-4)));
+}
+
+.shared-vault-utils-migrate-modal .modal-content > p {
+	margin-top: 0;
+	max-width: 70ch;
+}
+
+.shared-vault-utils-migrate-modal code {
+	font-size: 0.9em;
+}
+
+.shared-vault-utils-picker-toolbar {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-3);
+	flex-wrap: wrap;
+	margin: var(--size-4-3) 0 var(--size-4-2);
+}
+
+.shared-vault-utils-picker-filter {
+	flex: 1 1 16rem;
+	min-width: 0;
+}
+
+.shared-vault-utils-picker-bulk {
+	display: flex;
+	gap: var(--size-2-2);
+}
+
+.shared-vault-utils-picker-bulk button {
+	width: auto;
+	padding: var(--size-2-2) var(--size-4-2);
+	font-size: var(--font-ui-small);
+	color: var(--text-accent);
+}
+
 .shared-vault-utils-attachment-list {
 	position: relative;
-	max-height: 50vh;
-	min-height: 14rem;
+	height: min(50vh, 460px);
+	min-height: 12rem;
 	overflow: auto;
-	margin: 0.75em 0;
 	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-s);
+	border-radius: var(--radius-m);
 	background: var(--background-primary);
+	overscroll-behavior: contain;
 }
 
 .shared-vault-utils-list-spacer {
@@ -22,44 +342,44 @@
 }
 
 .shared-vault-utils-list-row {
-	padding: 0 0.75em;
 	display: flex;
 	align-items: center;
-	gap: 0.5em;
+	gap: var(--size-4-2);
+	padding: 0 var(--size-4-3);
+	box-sizing: border-box;
 	overflow: hidden;
 	white-space: nowrap;
-	box-sizing: border-box;
-	font-size: var(--font-ui-smaller);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+}
+
+.shared-vault-utils-list-row input[type="checkbox"] {
+	flex: 0 0 auto;
+	margin: 0;
 }
 
 .shared-vault-utils-list-row.is-item {
-	padding-left: 1.75em;
-	color: var(--text-muted);
+	padding-left: calc(var(--size-4-3) + var(--size-4-6));
+}
+
+.shared-vault-utils-list-row.is-item:hover {
+	background: var(--background-modifier-hover);
 }
 
 .shared-vault-utils-list-row.is-group-header {
 	background: var(--background-secondary);
-	border-bottom: 1px solid var(--background-modifier-border);
+	border-top: 1px solid var(--background-modifier-border);
 	font-weight: var(--font-medium);
-	color: var(--text-normal);
 }
 
-.shared-vault-utils-list-check {
+.shared-vault-utils-row-icon {
 	display: inline-flex;
-	align-items: center;
-	flex: 0 0 auto;
-	margin: 0;
-	cursor: pointer;
+	color: var(--text-muted);
 }
 
-.shared-vault-utils-list-check input {
-	margin: 0;
-}
-
-.shared-vault-utils-list-row code {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	min-width: 0;
+.shared-vault-utils-row-icon svg {
+	width: var(--icon-s);
+	height: var(--icon-s);
 }
 
 .shared-vault-utils-group-title {
@@ -69,26 +389,61 @@
 	text-overflow: ellipsis;
 }
 
-.shared-vault-utils-group-title code {
-	font-size: inherit;
-}
-
 .shared-vault-utils-group-count {
 	flex: 0 0 auto;
+	min-width: 2.25em;
+	padding: 0 var(--size-4-1);
+	border-radius: var(--radius-s);
+	background: var(--background-modifier-hover);
 	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
 	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+
+.shared-vault-utils-path {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-family: var(--font-monospace);
 	font-size: var(--font-ui-smaller);
 }
 
-.shared-vault-utils-migrate-bulk {
-	margin-top: 0.25em;
+.shared-vault-utils-picker-footer {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-3);
+	flex-wrap: wrap;
+	margin-top: var(--size-4-3);
 }
 
-.shared-vault-utils-attachment-examples {
-	margin: 0.4em 0 0;
-	padding-left: 1.25em;
+.shared-vault-utils-picker-footer .shared-vault-utils-migrate-status {
+	flex: 1 1 auto;
+	font-size: var(--font-ui-small);
+	font-variant-numeric: tabular-nums;
 }
 
-.shared-vault-utils-migrate-status {
-	margin-top: 0.25em;
+.shared-vault-utils-picker-footer .modal-button-container {
+	margin-top: 0;
+}
+
+/* Obsidian's custom checkbox has no partial state; draw a dash for groups
+   where only some files are selected. */
+.shared-vault-utils-list-row input[type="checkbox"]:indeterminate {
+	position: relative;
+	background-color: var(--interactive-accent);
+	border-color: var(--interactive-accent);
+}
+
+.shared-vault-utils-list-row input[type="checkbox"]:indeterminate::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	width: 55%;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--text-on-accent);
+	-webkit-mask-image: none;
+	mask-image: none;
 }

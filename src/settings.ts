@@ -3,8 +3,8 @@ import {
 	Modal,
 	Notice,
 	PluginSettingTab,
-	Setting,
 	TFolder,
+	setIcon,
 	type App,
 } from "obsidian";
 
@@ -16,6 +16,7 @@ import {
 	defaultAttachmentFolderName,
 	detectOsUsername,
 	normalizeFolderPath,
+	resolveVaultDefaultAttachmentFolder,
 	type SharedFolderRule,
 } from "./paths";
 
@@ -45,7 +46,7 @@ class SharedFolderSuggestModal extends FuzzySuggestModal<string> {
 		private readonly onChoose: (folderPath: string) => void,
 	) {
 		super(app);
-		this.setPlaceholder("Pick a folder to mark as shared…");
+		this.setPlaceholder("Which folder do you share?");
 	}
 
 	getItems(): string[] {
@@ -75,54 +76,52 @@ class UnshareConfirmModal extends Modal {
 	onOpen(): void {
 		const { contentEl } = this;
 		contentEl.empty();
-		contentEl.createEl("h2", { text: "Remove shared folder?" });
-		contentEl.createEl("p", {
-			text: `"${this.folderPath}" will no longer route new attachments into its inner folder.`,
-		});
+		this.setTitle("Stop sharing this folder?");
+		const n = this.innerCount;
 
-		if (this.innerCount > 0) {
+		const intro = contentEl.createEl("p");
+		intro.appendText("New attachments for notes in ");
+		intro.createEl("code", { text: this.folderPath });
+		intro.appendText(" will go to your normal attachment folder again.");
+
+		if (n > 0) {
 			contentEl.createEl("p", {
-				text: `There ${this.innerCount === 1 ? "is" : "are"} ${this.innerCount} attachment${this.innerCount === 1 ? "" : "s"} in the shared attachment folder. Merge ${this.innerCount === 1 ? "it" : "them"} back into your vault's default attachment folder?`,
+				text: `Its shared attachment folder holds ${n} file${n === 1 ? "" : "s"}. Move ${n === 1 ? "it" : "them"} back to your normal attachment folder, or leave ${n === 1 ? "it" : "them"} where the other person can still see ${n === 1 ? "it" : "them"}.`,
+				cls: "shared-vault-utils-muted",
 			});
 		}
 
 		const row = contentEl.createDiv({ cls: "modal-button-container" });
-		if (this.innerCount > 0) {
-			new Setting(row).addButton((btn) =>
-				btn
-					.setButtonText(
-						this.innerCount === 1
-							? "Merge 1 attachment back & remove"
-							: `Merge ${this.innerCount} attachments back & remove`,
-					)
-					.setCta()
-					.onClick(() => {
-						this.close();
-						this.onChoice(true);
-					}),
-			);
-			new Setting(row).addButton((btn) =>
-				btn.setButtonText("Remove, leave attachments where they are").onClick(() => {
+		const button = (text: string, onClick: () => void, cta = false) => {
+			const btn = row.createEl("button", { text });
+			if (cta) btn.addClass("mod-cta");
+			btn.addEventListener("click", onClick);
+			return btn;
+		};
+		button("Cancel", () => this.close());
+		if (n > 0) {
+			button("Leave files, stop sharing", () => {
+				this.close();
+				this.onChoice(false);
+			});
+			button(
+				`Move ${n} back, stop sharing`,
+				() => {
 					this.close();
-					this.onChoice(false);
-				}),
+					this.onChoice(true);
+				},
+				true,
 			);
 		} else {
-			new Setting(row).addButton((btn) =>
-				btn
-					.setButtonText("Remove shared folder")
-					.setCta()
-					.onClick(() => {
-						this.close();
-						this.onChoice(false);
-					}),
-			);
+			button(
+				"Stop sharing",
+				() => {
+					this.close();
+					this.onChoice(false);
+				},
+				true,
+			).addClass("mod-warning");
 		}
-		new Setting(row).addButton((btn) =>
-			btn.setButtonText("Cancel").onClick(() => {
-				this.close();
-			}),
-		);
 	}
 
 	onClose(): void {
@@ -139,20 +138,20 @@ class MigratableAttachmentsModal extends Modal {
 	private filter = "";
 	private rows: ListRow[] = [];
 	private readonly selected = new Set<string>();
-	private headingEl: HTMLElement | null = null;
 	private statusEl: HTMLElement | null = null;
 	private scroller: HTMLElement | null = null;
 	private spacer: HTMLElement | null = null;
 	private windowEl: HTMLElement | null = null;
 	private migrateBtnEl: HTMLButtonElement | null = null;
 	private readonly itemHeight = 30;
-	private readonly headerHeight = 34;
+	private readonly headerHeight = 38;
 	private readonly overscan = 6;
 	private readonly totalCount: number;
 
 	constructor(
 		app: App,
 		private readonly folderPath: string,
+		private readonly destFolder: string,
 		private readonly groups: MigratableGroup[],
 		private readonly onMigrate: (paths: string[]) => void | Promise<void>,
 	) {
@@ -164,52 +163,46 @@ class MigratableAttachmentsModal extends Modal {
 	}
 
 	onOpen(): void {
-		const { contentEl } = this;
+		const { contentEl, modalEl } = this;
 		contentEl.empty();
-		contentEl.addClass("shared-vault-utils-migrate-modal");
+		modalEl.addClass("shared-vault-utils-migrate-modal");
+		this.setTitle("Move into the shared folder");
 
-		this.headingEl = contentEl.createEl("h2", {
-			text: `Migrate attachments (${this.totalCount})`,
+		const intro = contentEl.createEl("p", { cls: "shared-vault-utils-muted" });
+		intro.appendText("These attachments belong to notes in ");
+		intro.createEl("code", { text: this.folderPath });
+		intro.appendText(
+			" but sit where the other person can't see them. Selected files move into ",
+		);
+		intro.createEl("code", { text: this.destFolder + "/" });
+		intro.appendText(" and links are updated.");
+
+		const toolbar = contentEl.createDiv({ cls: "shared-vault-utils-picker-toolbar" });
+		const search = toolbar.createEl("input", {
+			type: "search",
+			placeholder: "Filter by file or note…",
+			cls: "shared-vault-utils-picker-filter",
 		});
-		contentEl.createEl("p", {
-			text: `Outside the inner attachment folder for "${this.folderPath}", or linked from notes there. Grouped by the note that references each file.`,
-			cls: "setting-item-description",
+		search.addEventListener("input", () => {
+			this.filter = search.value.trim().toLowerCase();
+			this.applyFilter();
 		});
-
-		new Setting(contentEl)
-			.setName("Filter")
-			.setDesc("Narrow by attachment path or note name.")
-			.addText((text) =>
-				text.setPlaceholder("e.g. Trip.md or .png").onChange((value) => {
-					this.filter = value.trim().toLowerCase();
-					this.applyFilter();
-				}),
-			);
-
-		const bulk = contentEl.createDiv({
-			cls: "shared-vault-utils-migrate-bulk",
+		const bulk = toolbar.createDiv({ cls: "shared-vault-utils-picker-bulk" });
+		const link = (text: string, onClick: () => void) => {
+			const a = bulk.createEl("button", { text, cls: "clickable-icon" });
+			a.addEventListener("click", onClick);
+		};
+		link("Select all", () => {
+			for (const group of this.groups) {
+				for (const item of group.items) this.selected.add(item.path);
+			}
+			this.refreshSelectionUi();
+			this.renderWindow();
 		});
-		new Setting(bulk)
-			.setName("Selection")
-			.addButton((btn) =>
-				btn.setButtonText("Select all").onClick(() => {
-					for (const group of this.groups) {
-						for (const item of group.items) this.selected.add(item.path);
-					}
-					this.refreshSelectionUi();
-					this.renderWindow();
-				}),
-			)
-			.addButton((btn) =>
-				btn.setButtonText("Select none").onClick(() => {
-					this.selected.clear();
-					this.refreshSelectionUi();
-					this.renderWindow();
-				}),
-			);
-
-		this.statusEl = contentEl.createEl("p", {
-			cls: "setting-item-description shared-vault-utils-migrate-status",
+		link("Select none", () => {
+			this.selected.clear();
+			this.refreshSelectionUi();
+			this.renderWindow();
 		});
 
 		this.scroller = contentEl.createDiv({
@@ -221,30 +214,29 @@ class MigratableAttachmentsModal extends Modal {
 		this.windowEl = this.scroller.createDiv({
 			cls: "shared-vault-utils-list-window",
 		});
-
 		this.scroller.addEventListener("scroll", () => this.renderWindow());
 
-		const actions = new Setting(contentEl);
-		actions.addButton((btn) => {
-			btn.setButtonText("Migrate selected")
-				.setCta()
-				.onClick(() => {
-					const paths = [...this.selected];
-					this.close();
-					void this.onMigrate(paths);
-				});
-			this.migrateBtnEl = btn.buttonEl;
+		const footer = contentEl.createDiv({ cls: "shared-vault-utils-picker-footer" });
+		this.statusEl = footer.createDiv({
+			cls: "shared-vault-utils-muted shared-vault-utils-migrate-status",
 		});
-		actions.addButton((btn) =>
-			btn.setButtonText("Cancel").onClick(() => this.close()),
-		);
+		const buttons = footer.createDiv({ cls: "modal-button-container" });
+		const cancel = buttons.createEl("button", { text: "Cancel" });
+		cancel.addEventListener("click", () => this.close());
+		this.migrateBtnEl = buttons.createEl("button", { cls: "mod-cta" });
+		this.migrateBtnEl.addEventListener("click", () => {
+			const paths = [...this.selected];
+			if (paths.length === 0) return;
+			this.close();
+			void this.onMigrate(paths);
+		});
 
 		this.applyFilter();
+		window.setTimeout(() => search.focus(), 0);
 	}
 
 	onClose(): void {
 		this.contentEl.empty();
-		this.headingEl = null;
 		this.statusEl = null;
 		this.scroller = null;
 		this.spacer = null;
@@ -287,26 +279,21 @@ class MigratableAttachmentsModal extends Modal {
 
 	private refreshSelectionUi(): void {
 		const selected = this.selected.size;
-		const visibleItems = this.rows.filter((r) => r.kind === "item").length;
-		if (this.headingEl) {
-			this.headingEl.setText(
-				`Migrate attachments (${selected} of ${this.totalCount} selected)`,
-			);
-		}
+		const total = this.totalCount;
 		if (this.statusEl) {
+			const visible = this.rows.filter((r) => r.kind === "item").length;
 			this.statusEl.setText(
 				this.filter
-					? `Showing ${visibleItems} of ${this.totalCount} (filtered). ${selected} selected.`
-					: `${this.totalCount} attachment${this.totalCount === 1 ? "" : "s"} in ${this.groups.length} group${this.groups.length === 1 ? "" : "s"}. ${selected} selected.`,
+					? `${visible} of ${total} shown · ${selected} selected`
+					: `${selected} of ${total} selected`,
 			);
 		}
 		if (this.migrateBtnEl) {
-			this.migrateBtnEl.textContent =
+			this.migrateBtnEl.setText(
 				selected === 0
-					? "Migrate selected"
-					: selected === 1
-						? "Migrate 1 selected"
-						: `Migrate ${selected} selected`;
+					? "Nothing selected"
+					: `Move ${selected} file${selected === 1 ? "" : "s"}`,
+			);
 			this.migrateBtnEl.disabled = selected === 0;
 		}
 	}
@@ -399,25 +386,27 @@ class MigratableAttachmentsModal extends Modal {
 
 	private renderHeaderRow(group: MigratableGroup): void {
 		if (!this.windowEl) return;
-		const row = this.windowEl.createDiv({
+		const row = this.windowEl.createEl("label", {
 			cls: "shared-vault-utils-list-row is-group-header",
 		});
 		row.setCssStyles({ height: `${this.headerHeight}px` });
 
 		const state = this.groupSelectionState(group);
-		const label = row.createEl("label", {
-			cls: "shared-vault-utils-list-check",
-		});
-		const input = label.createEl("input", { type: "checkbox" });
+		const input = row.createEl("input", { type: "checkbox" });
 		input.checked = state.all;
 		input.indeterminate = state.some;
 		input.addEventListener("change", () => {
 			this.toggleGroup(group, input.checked);
 		});
 
+		const icon = row.createSpan({ cls: "shared-vault-utils-row-icon" });
+		setIcon(
+			icon,
+			group.kind === "note" ? "file-text" : group.kind === "multi" ? "files" : "unlink",
+		);
 		const title = row.createSpan({ cls: "shared-vault-utils-group-title" });
 		if (group.kind === "note") {
-			title.createEl("code", { text: group.label });
+			renderPath(title, group.label.replace(/\.md$/i, ""));
 		} else {
 			title.setText(group.label);
 		}
@@ -429,55 +418,27 @@ class MigratableAttachmentsModal extends Modal {
 
 	private renderItemRow(path: string): void {
 		if (!this.windowEl) return;
-		const row = this.windowEl.createDiv({
+		const row = this.windowEl.createEl("label", {
 			cls: "shared-vault-utils-list-row is-item",
 		});
 		row.setCssStyles({ height: `${this.itemHeight}px` });
-
-		const label = row.createEl("label", {
-			cls: "shared-vault-utils-list-check",
-		});
-		const input = label.createEl("input", { type: "checkbox" });
+		const input = row.createEl("input", { type: "checkbox" });
 		input.checked = this.selected.has(path);
 		input.addEventListener("change", () => {
 			this.toggleItem(path, input.checked);
 		});
-		row.createEl("code", { text: path });
+		renderPath(row.createSpan({ cls: "shared-vault-utils-path" }), path);
+		row.setAttr("title", path);
 	}
 }
 
-function vaultPathDescription(rule: SharedFolderRule): DocumentFragment {
-	const absolute = attachmentFolderAbsolute(rule);
-	return createFragment((f) => {
-		f.appendText("Vault path: ");
-		f.createEl("code", { text: absolute || "(vault root)" });
-	});
-}
-
-function existingAttachmentsDescription(
-	paths: string[],
-	exampleLimit = 5,
-): DocumentFragment {
-	return createFragment((f) => {
-		const n = paths.length;
-		f.appendText(
-			n === 1
-				? "1 attachment outside the inner folder (or linked from notes in this shared folder):"
-				: `${n} attachments outside the inner folder (or linked from notes in this shared folder):`,
-		);
-		const list = f.createEl("ul", {
-			cls: "shared-vault-utils-attachment-examples",
-		});
-		for (const path of paths.slice(0, exampleLimit)) {
-			list.createEl("li").createEl("code", { text: path });
-		}
-		if (n > exampleLimit) {
-			f.createEl("p", {
-				text: `…and ${n - exampleLimit} more.`,
-				cls: "setting-item-description",
-			});
-		}
-	});
+/** Render `dir/name` with the directory muted so the file name reads first. */
+function renderPath(el: HTMLElement, path: string): void {
+	const slash = path.lastIndexOf("/");
+	if (slash >= 0) {
+		el.createSpan({ cls: "shared-vault-utils-path-dir", text: path.slice(0, slash + 1) });
+	}
+	el.createSpan({ cls: "shared-vault-utils-path-name", text: path.slice(slash + 1) });
 }
 
 /** Open the selectable migrate picker (used by settings + CLI/commands). */
@@ -491,23 +452,23 @@ export function openMigratePicker(
 	new MigratableAttachmentsModal(
 		app,
 		rule.folderPath,
+		attachmentFolderAbsolute(rule),
 		groups,
 		async (selected) => {
-			if (selected.length === 0) {
-				new Notice("Shared Vault Utils: no attachments selected.");
-				return;
-			}
+			const notice = new Notice(`Moving ${selected.length} attachment${selected.length === 1 ? "" : "s"}…`, 0);
 			try {
 				const result = await plugin.migrateAttachments(rule, selected);
+				notice.hide();
 				new Notice(
-					`Shared Vault Utils: migrated ${result.moved} attachment${result.moved === 1 ? "" : "s"}${
-						result.failed ? ` (${result.failed} failed — see console)` : ""
-					}.`,
+					`Moved ${result.moved} attachment${result.moved === 1 ? "" : "s"} into ${attachmentFolderAbsolute(rule)}.${
+						result.failed ? ` ${result.failed} could not be moved; see the developer console.` : ""
+					}`,
 				);
 				onDone?.();
 			} catch (err) {
+				notice.hide();
 				console.error("[shared-vault-utils] migration failed", err);
-				new Notice("Shared Vault Utils: migration failed (see console).");
+				new Notice("Moving attachments failed; see the developer console.");
 			}
 		},
 	).open();
@@ -524,104 +485,146 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 	display(): void {
 		const { containerEl } = this;
 		containerEl.empty();
+		containerEl.addClass("shared-vault-utils-settings");
 
-		containerEl.createEl("p", {
-			text: "Mark folders that are shared with someone else (for example via iCloud). New attachments for notes inside those folders go into an inner attachment folder they can see too.",
-			cls: "setting-item-description",
+		const intro = containerEl.createDiv({ cls: "shared-vault-utils-intro" });
+		intro.createEl("p", {
+			text: "For folders you share with someone else, new attachments go into a folder inside the shared one, so they can see them too.",
+		});
+		const fallback = intro.createEl("p", { cls: "shared-vault-utils-muted" });
+		const vaultDefault = resolveVaultDefaultAttachmentFolder(
+			readVaultAttachmentFolderPath(this.app),
+			null,
+		);
+		fallback.appendText("Everywhere else keeps your normal attachment folder: ");
+		fallback.createEl("code", {
+			text: vaultDefault ? `${vaultDefault}/` : "next to the note",
 		});
 
-		new Setting(containerEl)
-			.setName("Add shared folder")
-			.setDesc("Pick a vault folder to treat as shared.")
-			.addButton((btn) =>
-				btn
-					.setButtonText("Add folder")
-					.setCta()
-					.onClick(() => {
-						this.promptAddFolder();
-					}),
-			);
+		const rules = this.plugin.settings.sharedFolders;
+		const list = containerEl.createDiv({ cls: "shared-vault-utils-rules" });
+		if (rules.length === 0) {
+			const empty = list.createDiv({ cls: "shared-vault-utils-empty" });
+			setIcon(empty.createDiv({ cls: "shared-vault-utils-empty-icon" }), "folder-symlink");
+			empty.createEl("p", { text: "No shared folders yet." });
+			empty.createEl("p", {
+				text: "Pick the folder you share, for example over iCloud, to start routing its attachments.",
+				cls: "shared-vault-utils-muted",
+			});
+		}
+		for (let i = 0; i < rules.length; i++) {
+			this.renderRule(list, i);
+		}
 
-		if (this.plugin.settings.sharedFolders.length === 0) {
-			containerEl.createEl("p", {
-				text: "No shared folders yet.",
-				cls: "setting-item-description",
+		const add = containerEl.createDiv({ cls: "shared-vault-utils-add" });
+		const addBtn = add.createEl("button", {
+			text: rules.length === 0 ? "Choose a shared folder" : "Add another shared folder",
+			cls: rules.length === 0 ? "mod-cta" : "",
+		});
+		addBtn.prepend(createSpan({ cls: "shared-vault-utils-btn-icon" }, (s) => setIcon(s, "plus")));
+		addBtn.addEventListener("click", () => this.promptAddFolder());
+	}
+
+	private renderRule(parent: HTMLElement, index: number): void {
+		const rule = this.plugin.settings.sharedFolders[index];
+		if (!rule) return;
+
+		const card = parent.createDiv({ cls: "shared-vault-utils-rule" });
+
+		// Header: the shared folder and a quiet remove action.
+		const head = card.createDiv({ cls: "shared-vault-utils-rule-head" });
+		setIcon(head.createSpan({ cls: "shared-vault-utils-rule-icon" }), "folder-sync");
+		head.createSpan({ cls: "shared-vault-utils-rule-name", text: rule.folderPath });
+		const remove = head.createEl("button", {
+			cls: "clickable-icon shared-vault-utils-rule-remove",
+			attr: { "aria-label": "Stop sharing this folder" },
+		});
+		setIcon(remove, "trash-2");
+		remove.addEventListener("click", () => this.promptRemoveFolder(index));
+
+		// Route: the final vault path, with the inner folder editable in place.
+		const route = card.createDiv({ cls: "shared-vault-utils-route" });
+		route.createDiv({ cls: "shared-vault-utils-route-label", text: "New attachments go to" });
+		const path = route.createEl("label", { cls: "shared-vault-utils-route-path" });
+		path.createSpan({ cls: "shared-vault-utils-path-dir", text: `${rule.folderPath}/` });
+		const input = path.createEl("input", {
+			type: "text",
+			value: rule.attachmentFolder,
+			attr: {
+				"aria-label": "Attachment folder inside the shared folder",
+				spellcheck: "false",
+				placeholder: suggestDefaultAttachmentFolder(this.app),
+			},
+		});
+		path.createSpan({ cls: "shared-vault-utils-path-dir", text: "/" });
+		const hint = route.createDiv({ cls: "shared-vault-utils-route-hint" });
+		const sizeInput = () => {
+			input.setCssStyles({ width: `calc(${Math.max(input.value.length, 8)}ch + 4px)` });
+		};
+		sizeInput();
+		const showHint = (error: string | null) => {
+			hint.toggleClass("is-error", !!error);
+			hint.setText(
+				error ??
+					"Named after you, so each person sharing the folder keeps their own.",
+			);
+		};
+		showHint(null);
+		input.addEventListener("input", () => {
+			sizeInput();
+			const next = normalizeFolderPath(input.value);
+			if (!next) return showHint("Enter a folder name.");
+			if (/[\\:*?"<>|]/.test(next)) {
+				return showHint("Folder names can't contain \\ : * ? \" < > |");
+			}
+			showHint(null);
+			void this.plugin.updateSharedFolder(index, { ...rule, attachmentFolder: next });
+		});
+		// Re-scan once editing is done: a new name changes what counts as outside.
+		input.addEventListener("change", () => this.display());
+
+		this.renderStatus(card, rule);
+	}
+
+	private renderStatus(card: HTMLElement, rule: SharedFolderRule): void {
+		const groups = this.plugin.listMigratableAttachmentGroups(rule);
+		const paths = groups.flatMap((g) => g.items.map((i) => i.path));
+		const status = card.createDiv({ cls: "shared-vault-utils-status" });
+
+		if (paths.length === 0) {
+			status.addClass("is-clean");
+			setIcon(status.createSpan({ cls: "shared-vault-utils-status-icon" }), "check");
+			status.createSpan({
+				text: "All attachments of these notes are in the shared folder.",
 			});
 			return;
 		}
 
-		for (let i = 0; i < this.plugin.settings.sharedFolders.length; i++) {
-			this.renderRule(containerEl, i);
+		status.addClass("is-pending");
+		const top = status.createDiv({ cls: "shared-vault-utils-status-top" });
+		setIcon(top.createSpan({ cls: "shared-vault-utils-status-icon" }), "image-off");
+		const n = paths.length;
+		top.createSpan({
+			cls: "shared-vault-utils-status-text",
+			text: `${n} attachment${n === 1 ? " is" : "s are"} outside the shared folder`,
+		});
+		const open = () =>
+			openMigratePicker(this.app, this.plugin, rule, () => this.display());
+		const cta = top.createEl("button", { text: "Review and move…", cls: "mod-cta" });
+		cta.addEventListener("click", open);
+
+		const examples = status.createDiv({ cls: "shared-vault-utils-examples" });
+		for (const p of paths.slice(0, 5)) {
+			const chip = examples.createSpan({ cls: "shared-vault-utils-chip", attr: { title: p } });
+			renderPath(chip, p);
 		}
-	}
-
-	private renderRule(containerEl: HTMLElement, index: number): void {
-		const rule = this.plugin.settings.sharedFolders[index];
-		if (!rule) return;
-
-		new Setting(containerEl).setName(rule.folderPath).setHeading();
-
-		const attachmentSetting = new Setting(containerEl)
-			.setName("Attachment folder")
-			.setDesc(vaultPathDescription(rule));
-
-		attachmentSetting.addText((text) =>
-			text
-				.setPlaceholder(suggestDefaultAttachmentFolder(this.app))
-				.setValue(rule.attachmentFolder)
-				.onChange(async (value) => {
-					const next = normalizeFolderPath(value);
-					if (!next) return;
-					const updated = { ...rule, attachmentFolder: next };
-					await this.plugin.updateSharedFolder(index, updated);
-					attachmentSetting.setDesc(vaultPathDescription(updated));
-				}),
-		);
-
-		const groups = this.plugin.listMigratableAttachmentGroups(rule);
-		const paths = groups.flatMap((g) => g.items.map((i) => i.path));
-		const migration = new Setting(containerEl).setName("Existing attachments");
-
-		if (paths.length === 0) {
-			migration.setDesc(
-				"No attachments outside the inner attachment folder were found (including vault-default attachments linked from notes in this folder).",
-			);
-		} else {
-			migration.setDesc(existingAttachmentsDescription(paths, 5));
-			const openPicker = () => {
-				openMigratePicker(this.app, this.plugin, rule, () => this.display());
-			};
-			if (paths.length > 5) {
-				migration.addButton((btn) =>
-					btn.setButtonText(`Show all ${paths.length}`).onClick(openPicker),
-				);
-			} else {
-				migration.addButton((btn) =>
-					btn.setButtonText("Show list").onClick(openPicker),
-				);
-			}
-			migration.addButton((btn) =>
-				btn
-					.setButtonText(
-						paths.length === 1
-							? "Migrate 1 attachment"
-							: `Migrate ${paths.length} attachments`,
-					)
-					.setCta()
-					.onClick(openPicker),
-			);
+		if (n > 5) {
+			const more = examples.createEl("button", {
+				cls: "shared-vault-utils-chip is-more",
+				text: `+${n - 5} more`,
+			});
+			more.addEventListener("click", open);
 		}
-
-		new Setting(containerEl)
-			.setName("Remove")
-			.setDesc(
-				"Stop routing new attachments here. You can merge existing shared attachments back to the vault default folder.",
-			)
-			.addButton((btn) =>
-				btn.setButtonText("Remove shared folder").onClick(() => {
-					this.promptRemoveFolder(index);
-				}),
-			);
 	}
 
 	private promptRemoveFolder(index: number): void {
@@ -640,14 +643,14 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 			if (mergeBack) {
 				const result = await this.plugin.mergeAttachmentsBack(rule);
 				new Notice(
-					`Shared Vault Utils: merged ${result.moved} attachment${result.moved === 1 ? "" : "s"} back to the vault default folder.`,
+					`Moved ${result.moved} attachment${result.moved === 1 ? "" : "s"} back to your normal attachment folder.`,
 				);
 			}
 			await this.plugin.removeSharedFolder(index);
 			this.display();
 		} catch (err) {
 			console.error("[shared-vault-utils] unshare failed", err);
-			new Notice("Shared Vault Utils: failed to remove shared folder (see console).");
+			new Notice("Could not stop sharing the folder; see the developer console.");
 		}
 	}
 
@@ -710,7 +713,7 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 		const count = this.plugin.countMigratableAttachments(rule);
 		if (count > 0) {
 			new Notice(
-				`Shared Vault Utils: found ${count} existing attachment${count === 1 ? "" : "s"} for ${folderPath}. Use Migrate in settings.`,
+				`${count} attachment${count === 1 ? "" : "s"} of ${folderPath} ${count === 1 ? "is" : "are"} outside the shared folder. Use "Review and move" to bring ${count === 1 ? "it" : "them"} in.`,
 			);
 		}
 	}

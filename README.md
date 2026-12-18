@@ -12,7 +12,7 @@ should land *inside* that shared tree — not in your private vault-wide
 attachment folder.
 
 <p align="center">
-  <img src="docs/settings.png" alt="Plugin settings listing a Shared/Family folder with an inner vkphomeagent_attachments path and a Migrate button" width="640">
+  <img src="docs/settings-ui.png" alt="Plugin settings: the Shared/Family card shows the route Shared/Family/vkphomeagent_attachments/ with the inner folder editable in place, and a strip listing attachments still outside the shared folder" width="720">
 </p>
 
 - **Shared folders in settings.** Add any vault folder that another person can
@@ -20,29 +20,36 @@ attachment folder.
 - **Per-folder attachment path.** Defaults to
   `{os-username}_{vault-attachment-folder}` inside the shared folder (for
   example `vkphomeagent_attachments`).
-- **Cheap routing.** Covers paste, editor drag-drop, `app.saveAttachment`, the
-  public FileManager helper, and a create-event safety net for file-explorer /
-  OS drops that bypass path resolution. Shared notes go to the inner folder;
-  everything else keeps your vault setting.
-- **One-click migrate.** Indexes attachments under the shared tree **and**
-  vault-default attachments linked from shared notes (e.g. after a manual move).
-- **Unshare with merge-back.** Removing a shared folder can move its inner
-  attachments back to the vault default attachment folder.
+- **Cheap routing.** Covers paste, editor drag-drop, `app.saveAttachment` and
+  the public FileManager helper. A safety net catches files written by other
+  tools, but only once a shared note links them, so private attachments that
+  arrive via sync are never pulled into a shared folder. Everything else keeps
+  your vault setting.
+- **Review and move.** Finds attachments under the shared tree **and**
+  vault-default attachments linked from shared notes. Pick which to move in a
+  note-grouped list (fast with thousands of files); links are updated without
+  Obsidian's per-file "Update links?" prompt. The other person's own
+  `{name}_attachments` folder is never touched.
+- **Unshare with merge-back.** Stopping sharing can move the inner attachments
+  back to wherever Obsidian's own setting would put them.
 
 ## Quick start
 
 1. Install **Shared Vault Utils** (Community plugins / BRAT / copy
    `main.js` + `manifest.json` into
    `.obsidian/plugins/shared-vault-utils/`) and enable it.
-2. Open **Settings → Shared Vault Utils → Add folder**.
-3. Enter the vault-relative path of the shared folder (for example
-   `Shared/Family`).
-4. Confirm or edit the inner attachment folder name.
-5. If the migrate button appears, use it to pull existing attachments in.
+2. Open **Settings → Shared Vault Utils → Choose a shared folder**.
+3. Pick the folder you share (for example `Shared/Family`).
+4. Edit the inner folder name right in the route line if you like.
+5. If attachments are listed as outside, use **Review and move…** to pull them in.
 
 | Before | After |
 |:---:|:---:|
 | ![Attachment beside the note in the shared folder](docs/before.png) | ![Attachment moved under vkphomeagent_attachments with updated wikilink](docs/after.png) |
+
+<p align="center">
+  <img src="docs/settings-list-modal.png" alt="Review and move picker: attachments grouped by the note that links them, with checkboxes, a filter, and a Move N files button" width="720">
+</p>
 
 <p align="center">
   <img src="docs/routing.png" alt="Shared notes resolve into the inner attachment folder; private notes keep the vault default" width="560">
@@ -50,10 +57,13 @@ attachment folder.
 
 ## How routing works
 
-Obsidian asks `FileManager.getAvailablePathForAttachment(filename, sourcePath)`
-whenever you paste or drop an attachment. This plugin wraps that method:
+When you paste or drop a file into a note, Obsidian calls
+`app.saveAttachment`, which asks `vault.getAvailablePathForAttachments(name,
+ext, note)` where to write it. This plugin wraps that resolver, `saveAttachment`
+itself, and the public `FileManager.getAvailablePathForAttachment` helper that
+other plugins use:
 
-1. Resolve `sourcePath` (or the active file).
+1. Take the note being edited (or the active file).
 2. Find the **longest** configured shared-folder prefix that contains it.
 3. If none match → call the original Obsidian implementation (your vault
    default).

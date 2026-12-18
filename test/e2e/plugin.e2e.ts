@@ -85,8 +85,8 @@ describe("shared-vault-utils plugin end-to-end", function () {
 		);
 	});
 
-	it("auto-relocates a file created in the vault-default folder while a shared note is active", async function () {
-		const path = await browser.executeObsidian(async ({ app }) => {
+	it("relocates a bypass-written file once a shared note links it", async function () {
+		const result = await browser.executeObsidian(async ({ app }) => {
 			const note = app.vault.getAbstractFileByPath("Shared/Family/Trip.md");
 			if (!note || !("extension" in note)) throw new Error("missing Trip.md");
 			await app.workspace.getLeaf(false).openFile(note as any);
@@ -98,23 +98,64 @@ describe("shared-vault-utils plugin end-to-end", function () {
 				0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x05, 0xfe, 0xd4, 0xef, 0x00, 0x00,
 				0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 			]);
-			// Simulate a bypass write into the vault-default folder.
+			// A writer that skips our resolvers (another plugin, a sync client)…
 			await app.vault.createBinary("attachments/e2e-bypass.png", bytes.buffer);
-			// Allow the create safety net a tick to rename.
-			await new Promise((r) => setTimeout(r, 250));
-			const relocated = app.vault.getAbstractFileByPath(
-				"Shared/Family/vkphomeagent_attachments/e2e-bypass.png",
-			);
-			const stillGlobal = app.vault.getAbstractFileByPath(
-				"attachments/e2e-bypass.png",
-			);
+			// …and then the shared note embeds it.
+			await app.vault.process(note as any, (d) => `${d}\n![[e2e-bypass.png]]\n`);
+			await new Promise((r) => setTimeout(r, 1500));
 			return {
-				relocated: !!relocated,
-				stillGlobal: !!stillGlobal,
+				relocated: !!app.vault.getAbstractFileByPath(
+					"Shared/Family/vkphomeagent_attachments/e2e-bypass.png",
+				),
+				stillGlobal: !!app.vault.getAbstractFileByPath("attachments/e2e-bypass.png"),
 			};
 		});
-		expect(path.relocated).toBe(true);
-		expect(path.stillGlobal).toBe(false);
+		expect(result.relocated).toBe(true);
+		expect(result.stillGlobal).toBe(false);
+	});
+
+	it("never moves an unlinked file that appears while a shared note is open (sync safety)", async function () {
+		const result = await browser.executeObsidian(async ({ app }) => {
+			const note = app.vault.getAbstractFileByPath("Shared/Family/Trip.md");
+			if (!note || !("extension" in note)) throw new Error("missing Trip.md");
+			await app.workspace.getLeaf(false).openFile(note as any);
+			const bytes = Uint8Array.from([
+				0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+				0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+				0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00,
+				0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+				0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x05, 0xfe, 0xd4, 0xef, 0x00, 0x00,
+				0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+			]);
+			// E.g. a private paste from another device arriving via iCloud.
+			await app.vault.createBinary("attachments/e2e-synced-private.png", bytes.buffer);
+			await new Promise((r) => setTimeout(r, 1500));
+			return !!app.vault.getAbstractFileByPath("attachments/e2e-synced-private.png");
+		});
+		expect(result).toBe(true);
+	});
+
+	it("migrates without link prompts and fixes relative markdown links", async function () {
+		const result = await browser.executeObsidian(async ({ app }) => {
+			const plugin = (app as any).plugins.plugins["shared-vault-utils"];
+			const review = await app.vault.create(
+				"Shared/Family/Review.md",
+				"rel: ![x](../../attachments/extra-a.png)\nalias: ![[attachments/extra-a.png|200]]\n",
+			);
+			await new Promise((r) => setTimeout(r, 800));
+			const res = await plugin.migrateAttachments(plugin.settings.sharedFolders[0], [
+				"attachments/extra-a.png",
+			]);
+			await new Promise((r) => setTimeout(r, 500));
+			const prompts = [...document.querySelectorAll(".modal-container")].filter((m) =>
+				(m as HTMLElement).innerText.includes("update internal links"),
+			).length;
+			return { res, prompts, body: await app.vault.read(review) };
+		});
+		expect(result.res.moved).toBe(1);
+		expect(result.prompts).toBe(0);
+		expect(result.body).not.toContain("../../attachments/extra-a.png");
+		expect(result.body).toContain("![[extra-a.png|200]]");
 	});
 
 	it("migrates vault-default attachments linked from shared notes", async function () {
@@ -142,6 +183,39 @@ describe("shared-vault-utils plugin end-to-end", function () {
 		expect(result.before).toBeGreaterThanOrEqual(1);
 		expect(result.migrated.moved).toBeGreaterThanOrEqual(1);
 		expect(result.movedExists).toBe(true);
-		expect(result.body).toContain("vkphomeagent_attachments/beach.png");
+		// Links still resolve to the moved file (Obsidian's shortest form).
+		expect(result.body).toContain("![[beach.png]]");
+	});
+
+	it("merges inner attachments back to the vault default when unsharing", async function () {
+		const result = await browser.executeObsidian(async ({ app }) => {
+			const plugin = (app as any).plugins.plugins["shared-vault-utils"];
+			const rule = plugin.settings.sharedFolders[0];
+			await plugin.migrateAttachments(rule, ["attachments/beach.png"]);
+			await new Promise((r) => setTimeout(r, 500));
+			const inner = !!app.vault.getAbstractFileByPath(
+				"Shared/Family/vkphomeagent_attachments/beach.png",
+			);
+			const res = await plugin.mergeAttachmentsBack(rule);
+			await new Promise((r) => setTimeout(r, 500));
+			const note = app.vault.getAbstractFileByPath("Shared/Family/Trip.md");
+			return {
+				inner,
+				res,
+				back: !!app.vault.getAbstractFileByPath("attachments/beach.png"),
+				prompts: [...document.querySelectorAll(".modal-container")].filter((m) =>
+					(m as HTMLElement).innerText.includes("update internal links"),
+				).length,
+				resolves:
+					app.metadataCache.getFirstLinkpathDest("beach.png", "Shared/Family/Trip.md")
+						?.path,
+				hasNote: !!note,
+			};
+		});
+		expect(result.inner).toBe(true);
+		expect(result.res.moved).toBeGreaterThanOrEqual(1);
+		expect(result.back).toBe(true);
+		expect(result.prompts).toBe(0);
+		expect(result.resolves).toBe("attachments/beach.png");
 	});
 });

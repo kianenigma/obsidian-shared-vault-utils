@@ -6,7 +6,7 @@ import {
 	groupMigratableAttachments,
 	planMergeBack,
 	planMigration,
-	rewriteLinksForMove,
+	applyLinkEdits,
 } from "../../src/migrate";
 
 const rule = {
@@ -173,32 +173,37 @@ describe("groupMigratableAttachments", () => {
 	});
 });
 
-describe("rewriteLinksForMove", () => {
-	it("rewrites wikilinks and markdown links", () => {
-		const from = "Shared/Family/old.png";
-		const to = "Shared/Family/vkphomeagent_attachments/old.png";
-		const noteDir = "Shared/Family";
-		const input = [
-			"See ![[old.png]] and [[Shared/Family/old.png|photo]].",
-			"Also ![x](old.png) and [y](Shared/Family/old.png).",
-		].join("\n");
+describe("applyLinkEdits", () => {
+	const note = "See ![x](../../attachments/a.png) and ![[a.png|200]].";
 
-		const out = rewriteLinksForMove(input, from, to, noteDir);
-		expect(out).toContain("![[vkphomeagent_attachments/old.png]]");
-		expect(out).toContain("[[vkphomeagent_attachments/old.png|photo]]");
-		expect(out).toContain("![x](vkphomeagent_attachments/old.png)");
-		expect(out).toContain("[y](vkphomeagent_attachments/old.png)");
+	it("replaces links by offset, keeping surrounding text", () => {
+		const first = note.indexOf("![x]");
+		const second = note.indexOf("![[");
+		const out = applyLinkEdits(note, [
+			{
+				start: first,
+				end: first + "![x](../../attachments/a.png)".length,
+				original: "![x](../../attachments/a.png)",
+				replacement: "![x](kian_attachments/a.png)",
+			},
+			{
+				start: second,
+				end: second + "![[a.png|200]]".length,
+				original: "![[a.png|200]]",
+				replacement: "![[kian_attachments/a.png|200]]",
+			},
+		]);
+		expect(out.content).toBe(
+			"See ![x](kian_attachments/a.png) and ![[kian_attachments/a.png|200]].",
+		);
+		expect(out.applied).toBe(2);
 	});
 
-	it("leaves external URLs alone", () => {
-		const input = "![x](https://example.com/old.png)";
-		expect(
-			rewriteLinksForMove(
-				input,
-				"Shared/Family/old.png",
-				"Shared/Family/vkphomeagent_attachments/old.png",
-				"Shared/Family",
-			),
-		).toBe(input);
+	it("skips an edit whose text changed since indexing instead of corrupting", () => {
+		const out = applyLinkEdits("edited ![[b.png]]", [
+			{ start: 7, end: 21, original: "![[a.png|200]]", replacement: "![[x]]" },
+		]);
+		expect(out.content).toBe("edited ![[b.png]]");
+		expect(out.skipped).toBe(1);
 	});
 });
