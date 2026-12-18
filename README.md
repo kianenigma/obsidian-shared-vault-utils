@@ -96,9 +96,13 @@ npm run release -- patch   # bumps package/manifest/versions, commits, tags
 git push origin main 0.1.1 # tag name = version, no "v" prefix
 ```
 
-Pushing the tag runs `.github/workflows/release.yml`, which builds and opens a
-**draft** GitHub release with `main.js` + `manifest.json` attached (what
-Obsidian / BRAT download).
+Pushing the tag runs `.github/workflows/release.yml`, which lints, tests,
+builds and opens a **draft** GitHub release with `main.js`, `manifest.json`,
+`styles.css` (what Obsidian / BRAT download) and an installable zip.
+
+For a test build, use a pre-release version such as
+`npm run release -- 0.1.0-beta.1`: tags with a `-suffix` are published right
+away as a GitHub **pre-release** instead of a draft.
 
 ### Obsidian CLI checks
 
