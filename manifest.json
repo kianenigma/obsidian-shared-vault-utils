@@ -3,7 +3,7 @@
 	"name": "Shared Vault Utils",
 	"version": "0.1.0-beta.1",
 	"minAppVersion": "1.5.7",
-	"description": "For folders you share with someone else, route new attachments into an inner attachment folder they can see, and migrate existing ones.",
+	"description": "Route attachments of notes in folders you share into an attachment folder inside that shared folder, and move existing ones in.",
 	"author": "Kian Paimani",
 	"authorUrl": "https://github.com/kianenigma",
 	"isDesktopOnly": false

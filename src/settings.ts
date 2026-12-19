@@ -6,6 +6,8 @@ import {
 	TFolder,
 	setIcon,
 	type App,
+	type Setting,
+	type SettingDefinitionItem,
 } from "obsidian";
 
 import type SharedVaultUtilsPlugin from "./main";
@@ -131,7 +133,7 @@ class UnshareConfirmModal extends Modal {
 
 type ListRow =
 	| { kind: "header"; group: MigratableGroup; height: number }
-	| { kind: "item"; groupKey: string; path: string; height: number };
+	| { kind: "item"; groupKey: string; path: string; to?: string; height: number };
 
 /** Selectable, note-grouped migrate picker — filterable + windowed for large sets. */
 class MigratableAttachmentsModal extends Modal {
@@ -143,7 +145,7 @@ class MigratableAttachmentsModal extends Modal {
 	private spacer: HTMLElement | null = null;
 	private windowEl: HTMLElement | null = null;
 	private migrateBtnEl: HTMLButtonElement | null = null;
-	private readonly itemHeight = 30;
+	private readonly itemHeight = 50;
 	private readonly headerHeight = 38;
 	private readonly overscan = 6;
 	private readonly totalCount: number;
@@ -252,6 +254,7 @@ class MigratableAttachmentsModal extends Modal {
 				? group.items.filter(
 						(item) =>
 							item.path.toLowerCase().includes(q) ||
+							(item.to?.toLowerCase().includes(q) ?? false) ||
 							group.label.toLowerCase().includes(q) ||
 							item.notePaths.some((n) => n.toLowerCase().includes(q)),
 					)
@@ -267,6 +270,7 @@ class MigratableAttachmentsModal extends Modal {
 					kind: "item",
 					groupKey: group.key,
 					path: item.path,
+					to: item.to,
 					height: this.itemHeight,
 				});
 			}
@@ -379,7 +383,7 @@ class MigratableAttachmentsModal extends Modal {
 			if (row.kind === "header") {
 				this.renderHeaderRow(row.group);
 			} else {
-				this.renderItemRow(row.path);
+				this.renderItemRow(row.path, row.to);
 			}
 		}
 	}
@@ -416,7 +420,8 @@ class MigratableAttachmentsModal extends Modal {
 		});
 	}
 
-	private renderItemRow(path: string): void {
+	/** One file: its current path, and underneath where it will be moved to. */
+	private renderItemRow(path: string, to: string | undefined): void {
 		if (!this.windowEl) return;
 		const row = this.windowEl.createEl("label", {
 			cls: "shared-vault-utils-list-row is-item",
@@ -427,8 +432,14 @@ class MigratableAttachmentsModal extends Modal {
 		input.addEventListener("change", () => {
 			this.toggleItem(path, input.checked);
 		});
-		renderPath(row.createSpan({ cls: "shared-vault-utils-path" }), path);
-		row.setAttr("title", path);
+		const paths = row.createDiv({ cls: "shared-vault-utils-move-paths" });
+		renderPath(paths.createDiv({ cls: "shared-vault-utils-path" }), path);
+		if (to) {
+			const dest = paths.createDiv({ cls: "shared-vault-utils-path is-dest" });
+			setIcon(dest.createSpan({ cls: "shared-vault-utils-dest-icon" }), "corner-down-right");
+			renderPath(dest, to);
+		}
+		row.setAttr("title", to ? `${path}\n→ ${to}` : path);
 	}
 }
 
@@ -482,8 +493,39 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 		super(app, plugin);
 	}
 
+	/** Element the card UI currently renders into (see {@link refresh}). */
+	private root: HTMLElement | null = null;
+
+	/**
+	 * Obsidian 1.13+: one custom-rendered item, so the tab shows up in settings
+	 * search while keeping the card UI. Older versions call {@link display}.
+	 */
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		return [
+			{
+				name: "Shared folders",
+				desc: "Folders you share with someone else, and where their attachments go.",
+				aliases: ["attachments", "attachment folder", "shared", "iCloud", "move attachments"],
+				render: (setting: Setting) => {
+					setting.settingEl.empty();
+					setting.settingEl.addClass("shared-vault-utils-host");
+					this.root = setting.settingEl;
+					this.refresh();
+				},
+			},
+		];
+	}
+
 	display(): void {
-		const { containerEl } = this;
+		this.containerEl.empty();
+		this.root = this.containerEl.createDiv();
+		this.refresh();
+	}
+
+	/** Re-render the card UI in place (works for both rendering paths). */
+	private refresh(): void {
+		const containerEl = this.root;
+		if (!containerEl) return;
 		containerEl.empty();
 		containerEl.addClass("shared-vault-utils-settings");
 
@@ -581,7 +623,7 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 			void this.plugin.updateSharedFolder(index, { ...rule, attachmentFolder: next });
 		});
 		// Re-scan once editing is done: a new name changes what counts as outside.
-		input.addEventListener("change", () => this.display());
+		input.addEventListener("change", () => this.refresh());
 
 		this.renderStatus(card, rule);
 	}
@@ -609,7 +651,7 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 			text: `${n} attachment${n === 1 ? " is" : "s are"} outside the shared folder`,
 		});
 		const open = () =>
-			openMigratePicker(this.app, this.plugin, rule, () => this.display());
+			openMigratePicker(this.app, this.plugin, rule, () => this.refresh());
 		const cta = top.createEl("button", { text: "Review and move…", cls: "mod-cta" });
 		cta.addEventListener("click", open);
 
@@ -647,7 +689,7 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 				);
 			}
 			await this.plugin.removeSharedFolder(index);
-			this.display();
+			this.refresh();
 		} catch (err) {
 			console.error("[shared-vault-utils] unshare failed", err);
 			new Notice("Could not stop sharing the folder; see the developer console.");
@@ -669,7 +711,7 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 
 		if (folders.length === 0) {
 			new Notice(
-				"Shared Vault Utils: no remaining folders to add (create one first).",
+				"Every folder is already shared. Create a folder first.",
 			);
 			return;
 		}
@@ -682,14 +724,14 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 	private async addFolder(picked: string): Promise<void> {
 		const folderPath = normalizeFolderPath(picked);
 		if (!folderPath) {
-			new Notice("Shared Vault Utils: folder path cannot be empty.");
+			new Notice("Folder path cannot be empty.");
 			return;
 		}
 
 		const abstract = this.app.vault.getAbstractFileByPath(folderPath);
 		if (!(abstract instanceof TFolder)) {
 			new Notice(
-				`Shared Vault Utils: "${folderPath}" is not an existing folder.`,
+				`"${folderPath}" is not an existing folder.`,
 			);
 			return;
 		}
@@ -699,7 +741,7 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 				(r) => normalizeFolderPath(r.folderPath) === folderPath,
 			)
 		) {
-			new Notice("Shared Vault Utils: that folder is already listed.");
+			new Notice("That folder is already shared.");
 			return;
 		}
 
@@ -708,7 +750,7 @@ export class SharedVaultSettingTab extends PluginSettingTab {
 			attachmentFolder: suggestDefaultAttachmentFolder(this.app),
 		};
 		await this.plugin.addSharedFolder(rule);
-		this.display();
+		this.refresh();
 
 		const count = this.plugin.countMigratableAttachments(rule);
 		if (count > 0) {

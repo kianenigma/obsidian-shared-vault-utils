@@ -1,7 +1,7 @@
 {
 	"name": "obsidian-shared-vault-utils",
 	"version": "0.1.0-beta.1",
-	"description": "Route Obsidian attachments into per-shared-folder attachment directories so co-located vault shares stay complete",
+	"description": "Route attachments of notes in folders you share into an attachment folder inside that shared folder, and move existing ones in.",
 	"main": "main.js",
 	"type": "module",
 	"scripts": {
@@ -17,7 +17,8 @@
 		"stress:migrate": "node scripts/generate-migrate-stress.mjs",
 		"version": "node version-bump.mjs && git add manifest.json versions.json",
 		"release": "node scripts/release.mjs",
-		"check-versions": "node scripts/check-versions.mjs"
+		"check-versions": "node scripts/check-versions.mjs",
+		"screenshots": "npm run build && wdio run ./wdio.conf.mts --spec ./test/screenshots/readme.screens.ts"
 	},
 	"keywords": [
 		"obsidian",
@@ -40,6 +41,7 @@
 		"eslint": "^9.39.5",
 		"eslint-plugin-obsidianmd": "^0.6.0",
 		"globals": "^17.15.0",
+		"monkey-around": "^3.0.0",
 		"obsidian": "1.13.1",
 		"tsx": "^4.22.4",
 		"typescript": "^5.8.3",
@@ -50,7 +52,7 @@
 	},
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/vkpagenttt/obsidian-shared-vault-utils.git"
+		"url": "https://github.com/kianenigma/obsidian-shared-vault-utils.git"
 	},
 	"author": "Kian Paimani"
 }

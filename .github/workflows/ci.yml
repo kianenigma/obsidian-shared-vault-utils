@@ -26,16 +26,21 @@ jobs:
       - run: npm run build
 
   e2e:
-    name: E2E (Obsidian ${{ matrix.obsidian }})
+    name: E2E (Obsidian ${{ matrix.label }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         # minAppVersion is 1.5.7 (FileManager.getAvailablePathForAttachment).
-        # 1.5.8 is a public release on that line; also test latest.
-        obsidian: ["1.5.8", latest]
+        # 1.5.8 is a public release on that line; also test latest, and latest
+        # under Obsidian's mobile emulation (isDesktopOnly is false).
+        include:
+          - { obsidian: "1.5.8", mobile: "0", label: "1.5.8" }
+          - { obsidian: latest, mobile: "0", label: latest }
+          - { obsidian: latest, mobile: "1", label: "latest, mobile emulation" }
     env:
       OBSIDIAN_VERSIONS: ${{ matrix.obsidian }}/earliest
+      OBSIDIAN_MOBILE: ${{ matrix.mobile }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

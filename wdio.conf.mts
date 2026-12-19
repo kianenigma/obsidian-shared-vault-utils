@@ -29,6 +29,8 @@ export const config: WebdriverIO.Config = {
 				installerVersion,
 				plugins: ["."],
 				vault: "test-vault",
+				// OBSIDIAN_MOBILE=1 runs the suite under Obsidian's mobile emulation.
+				emulateMobile: env.OBSIDIAN_MOBILE === "1",
 			},
 		}),
 	),

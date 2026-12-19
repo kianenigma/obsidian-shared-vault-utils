@@ -28,6 +28,8 @@ export interface MigrationPlan {
 /** One migratable attachment and the shared-folder notes that link to it. */
 export interface MigratableAttachment {
 	path: string;
+	/** Where the move will put it (same as the executed plan, collisions included). */
+	to?: string;
 	/** Notes under the shared folder that reference this file (may be empty). */
 	notePaths: string[];
 }
@@ -56,6 +58,7 @@ export const UNLINKED_GROUP_KEY = "__unlinked__";
 export function groupMigratableAttachments(
 	paths: string[],
 	attachmentToNotes: Map<string, string[]>,
+	destinations?: Map<string, string>,
 ): MigratableGroup[] {
 	const byNote = new Map<string, MigratableAttachment[]>();
 	const unlinked: MigratableAttachment[] = [];
@@ -66,7 +69,7 @@ export function groupMigratableAttachments(
 		const notes = uniqueSorted(
 			(attachmentToNotes.get(path) ?? []).map((n) => normalizeFolderPath(n)),
 		);
-		const item: MigratableAttachment = { path, notePaths: notes };
+		const item: MigratableAttachment = { path, to: destinations?.get(path), notePaths: notes };
 		if (notes.length === 0) {
 			unlinked.push(item);
 		} else if (notes.length === 1) {

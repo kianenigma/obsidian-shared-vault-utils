@@ -25,6 +25,24 @@ describe("shared-vault-utils plugin end-to-end", function () {
 		});
 	});
 
+	it("renders the settings card (declarative path on 1.13+, display() before)", async function () {
+		const info = await browser.executeObsidian(async ({ app }) => {
+			const setting = (app as any).setting;
+			setting.open();
+			setting.openTabById("shared-vault-utils");
+			await new Promise((r) => setTimeout(r, 500));
+			const el = setting.activeTab.containerEl as HTMLElement;
+			const out = {
+				cards: el.querySelectorAll(".shared-vault-utils-rule").length,
+				input: (el.querySelector(".shared-vault-utils-route input") as HTMLInputElement | null)?.value,
+			};
+			setting.close();
+			return out;
+		});
+		expect(info.cards).toBe(1);
+		expect(info.input).toBe("attachments_vkphomeagent");
+	});
+
 	it("routes FileManager attachment paths for shared notes", async function () {
 		const viaFileManager = await browser.executeObsidian(async ({ app }) => {
 			return await app.fileManager.getAvailablePathForAttachment(

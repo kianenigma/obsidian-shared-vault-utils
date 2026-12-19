@@ -366,6 +366,40 @@ button.shared-vault-utils-chip.is-more:hover {
 	background: var(--background-modifier-hover);
 }
 
+/* Item rows: current path on top, destination underneath. */
+.shared-vault-utils-move-paths {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.shared-vault-utils-move-paths .shared-vault-utils-path {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.shared-vault-utils-path.is-dest {
+	display: flex;
+	align-items: center;
+	font-size: var(--font-ui-smaller);
+}
+
+.shared-vault-utils-path.is-dest .shared-vault-utils-path-name {
+	color: var(--text-accent);
+}
+
+.shared-vault-utils-dest-icon {
+	display: inline-flex;
+	margin-right: var(--size-4-1);
+	color: var(--text-faint);
+}
+
+.shared-vault-utils-dest-icon svg {
+	width: var(--icon-xs);
+	height: var(--icon-xs);
+}
+
 .shared-vault-utils-list-row.is-group-header {
 	background: var(--background-secondary);
 	border-top: 1px solid var(--background-modifier-border);
@@ -446,4 +480,13 @@ button.shared-vault-utils-chip.is-more:hover {
 	background: var(--text-on-accent);
 	-webkit-mask-image: none;
 	mask-image: none;
+}
+
+/* Obsidian 1.13+ renders the tab from getSettingDefinitions(): the card UI
+   lives inside one setting row, so drop that row's own layout. */
+.setting-item.shared-vault-utils-host {
+	display: block;
+	padding: 0;
+	border: none;
+	background: none;
 }

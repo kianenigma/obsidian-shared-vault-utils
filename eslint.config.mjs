@@ -14,6 +14,7 @@ export default defineConfig([
 		"wdio.conf.mts",
 		"vitest.config.ts",
 		"test/e2e",
+		"test/screenshots",
 	]),
 	...obsidianmd.configs.recommended,
 	{

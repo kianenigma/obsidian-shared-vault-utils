@@ -207,3 +207,14 @@ describe("applyLinkEdits", () => {
 		expect(out.skipped).toBe(1);
 	});
 });
+
+describe("groupMigratableAttachments destinations", () => {
+	it("carries each file's planned destination for the picker", () => {
+		const groups = groupMigratableAttachments(
+			["attachments/a.png"],
+			new Map([["attachments/a.png", ["Shared/Family/Note.md"]]]),
+			new Map([["attachments/a.png", "Shared/Family/attachments_kian/a 1.png"]]),
+		);
+		expect(groups[0]!.items[0]!.to).toBe("Shared/Family/attachments_kian/a 1.png");
+	});
+});

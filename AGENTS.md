@@ -44,6 +44,12 @@ asking those resolvers.
 
 ### Invariants (do not regress)
 
+- **Patch with `monkey-around`**, registered via `this.register(...)`, so other
+  plugins wrapping the same methods (attachment managers do) unwind safely.
+- **Settings tab: `getSettingDefinitions()` (1.13+) and `display()` (older)
+  share one renderer** (`refresh()`); keep both paths working (e2e checks both
+  on 1.5.8 and latest).
+
 - **Never move a file just because a shared note is open.** iCloud / Obsidian
   Sync deliver files into `attachments/` all the time; hijacking them would
   expose private attachments to the other person. The safety net needs a link
@@ -182,7 +188,10 @@ contrast with shared routing is obvious in screenshots and manual QA.
 
 ## Commands / scripts
 
-- `npm run build` / `test:unit` / `test:e2e`
+- `npm run build` / `test:unit` / `test:e2e` (`OBSIDIAN_MOBILE=1` for mobile emulation)
+- `npm run screenshots` — regenerates the README images in `docs/` from a real
+  Obsidian (`test/screenshots/`). Obsidian 1.15+ opens Settings in its **own
+  window**, and closes it between WebDriver calls: open and capture in one call.
 - `npm run install-in-vault -- test-vault`
 - `npm run release -- patch` then `git push origin main <version>`
 

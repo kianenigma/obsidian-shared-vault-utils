@@ -10,6 +10,8 @@ import {
 	type ReferenceCache,
 } from "obsidian";
 
+import { around } from "monkey-around";
+
 import {
 	applyLinkEdits,
 	groupMigratableAttachments,
@@ -55,13 +57,9 @@ type SaveAttachment = (
 export default class SharedVaultUtilsPlugin extends Plugin {
 	settings: SharedVaultSettings = { ...DEFAULT_SETTINGS, sharedFolders: [] };
 
-	private originalGetAvailablePathForAttachment:
-		| GetAvailablePathForAttachment
-		| null = null;
 	private originalGetAvailablePathForAttachments:
 		| GetAvailablePathForAttachments
 		| null = null;
-	private originalSaveAttachment: SaveAttachment | null = null;
 
 	/**
 	 * Attachments created outside every shared folder recently, by path →
@@ -87,7 +85,7 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 
 		this.addCommand({
 			id: "migrate-attachments-in-active-shared-folder",
-			name: "Migrate attachments in active note's shared folder",
+			name: "Move attachments into the current note's shared folder",
 			checkCallback: (checking: boolean) => {
 				const file = this.app.workspace.getActiveFile();
 				if (!file) return false;
@@ -102,7 +100,6 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 	}
 
 	onunload(): void {
-		this.restoreAttachmentEntryPoints();
 		if (this.relocateTimer !== null) window.clearTimeout(this.relocateTimer);
 	}
 
@@ -122,85 +119,66 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 	 * safety net ({@link onVaultCreate}).
 	 */
 	private patchAttachmentEntryPoints(): void {
+		// `around` chains wrappers, so uninstalling is safe even when another
+		// plugin wrapped the same method after us. Each uninstaller runs on unload.
 		const fm = this.app.fileManager;
-		this.originalGetAvailablePathForAttachment =
-			fm.getAvailablePathForAttachment.bind(fm);
-
-		fm.getAvailablePathForAttachment = async (
-			filename: string,
-			sourcePath?: string,
-		): Promise<string> => {
-			const notePath =
-				sourcePath ?? this.app.workspace.getActiveFile()?.path ?? null;
-			const rule = matchSharedFolder(notePath, this.settings.sharedFolders);
-			if (!rule) {
-				return this.originalGetAvailablePathForAttachment!(filename, sourcePath);
-			}
-			return this.resolveSharedAttachmentPath(filename, rule);
-		};
+		this.register(
+			around(fm, {
+				getAvailablePathForAttachment:
+					(next: GetAvailablePathForAttachment) =>
+					async (filename: string, sourcePath?: string): Promise<string> => {
+						const notePath =
+							sourcePath ?? this.app.workspace.getActiveFile()?.path ?? null;
+						const rule = matchSharedFolder(notePath, this.settings.sharedFolders);
+						if (!rule) return next.call(fm, filename, sourcePath);
+						return this.resolveSharedAttachmentPath(filename, rule);
+					},
+			}),
+		);
 
 		const vault = this.app.vault as App["vault"] & {
 			getAvailablePathForAttachments: GetAvailablePathForAttachments;
 		};
-		this.originalGetAvailablePathForAttachments =
-			vault.getAvailablePathForAttachments.bind(vault);
-
-		vault.getAvailablePathForAttachments = async (
-			filename: string,
-			extension: string,
-			file: TFile | null,
-		): Promise<string> => {
-			const notePath =
-				file?.path ?? this.app.workspace.getActiveFile()?.path ?? null;
-			const rule = matchSharedFolder(notePath, this.settings.sharedFolders);
-			if (!rule) {
-				return this.originalGetAvailablePathForAttachments!(
-					filename,
-					extension,
-					file,
-				);
-			}
-			const fullName = extension ? `${filename}.${extension}` : filename;
-			return this.resolveSharedAttachmentPath(fullName, rule);
-		};
-
-		const appAny = this.app as App & { saveAttachment?: SaveAttachment };
-		if (typeof appAny.saveAttachment === "function") {
-			this.originalSaveAttachment = appAny.saveAttachment.bind(this.app);
-			appAny.saveAttachment = async (filename, extension, data) => {
-				const active = this.app.workspace.getActiveFile();
-				const rule = matchSharedFolder(
-					active?.path,
-					this.settings.sharedFolders,
-				);
-				if (!rule) {
-					return this.originalSaveAttachment!(filename, extension, data);
-				}
-				const fullName = extension ? `${filename}.${extension}` : filename;
-				const path = await this.resolveSharedAttachmentPath(fullName, rule);
-				return await this.app.vault.createBinary(path, data);
-			};
-		}
-	}
-
-	private restoreAttachmentEntryPoints(): void {
-		if (this.originalGetAvailablePathForAttachment) {
-			this.app.fileManager.getAvailablePathForAttachment =
-				this.originalGetAvailablePathForAttachment;
-			this.originalGetAvailablePathForAttachment = null;
-		}
-		if (this.originalGetAvailablePathForAttachments) {
-			const vault = this.app.vault as App["vault"] & {
-				getAvailablePathForAttachments: GetAvailablePathForAttachments;
-			};
-			vault.getAvailablePathForAttachments =
-				this.originalGetAvailablePathForAttachments;
+		this.register(
+			around(vault, {
+				getAvailablePathForAttachments: (next: GetAvailablePathForAttachments) => {
+					// Kept so merge-back can ask where Obsidian itself would put a file.
+					this.originalGetAvailablePathForAttachments = next.bind(vault);
+					return async (
+						filename: string,
+						extension: string,
+						file: TFile | null,
+					): Promise<string> => {
+						const notePath =
+							file?.path ?? this.app.workspace.getActiveFile()?.path ?? null;
+						const rule = matchSharedFolder(notePath, this.settings.sharedFolders);
+						if (!rule) return next.call(vault, filename, extension, file);
+						const fullName = extension ? `${filename}.${extension}` : filename;
+						return this.resolveSharedAttachmentPath(fullName, rule);
+					};
+				},
+			}),
+		);
+		this.register(() => {
 			this.originalGetAvailablePathForAttachments = null;
-		}
-		if (this.originalSaveAttachment) {
-			(this.app as App & { saveAttachment?: SaveAttachment }).saveAttachment =
-				this.originalSaveAttachment;
-			this.originalSaveAttachment = null;
+		});
+
+		const app = this.app as App & { saveAttachment?: SaveAttachment };
+		if (typeof app.saveAttachment === "function") {
+			this.register(
+				around(app as App & { saveAttachment: SaveAttachment }, {
+					saveAttachment:
+						(next: SaveAttachment) =>
+						async (filename: string, extension: string, data: ArrayBuffer): Promise<TFile> => {
+							const active = this.app.workspace.getActiveFile();
+							const rule = matchSharedFolder(active?.path, this.settings.sharedFolders);
+							if (!rule) return next.call(app, filename, extension, data);
+							const fullName = extension ? `${filename}.${extension}` : filename;
+							const path = await this.resolveSharedAttachmentPath(fullName, rule);
+							return await this.app.vault.createBinary(path, data);
+						},
+				}),
+			);
 		}
 	}
 
@@ -415,8 +393,12 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 	/** Migratable attachments grouped by referencing note for the picker UI. */
 	listMigratableAttachmentGroups(rule: SharedFolderRule): MigratableGroup[] {
 		const refs = this.collectAttachmentNoteRefs(rule);
-		const paths = this.planFor(rule, refs).moves.map((m) => m.from);
-		return groupMigratableAttachments(paths, refs);
+		const moves = this.planFor(rule, refs).moves;
+		return groupMigratableAttachments(
+			moves.map((m) => m.from),
+			refs,
+			new Map(moves.map((m) => [m.from, m.to])),
+		);
 	}
 
 	/** Count migratable attachments for a rule (in-memory index only). */
@@ -555,8 +537,9 @@ export default class SharedVaultUtilsPlugin extends Plugin {
 				await this.app.vault.process(note, (data) => {
 					const result = applyLinkEdits(data, edits);
 					if (result.skipped > 0) {
-						console.warn(
-							`[shared-vault-utils] ${result.skipped} link(s) in ${notePath} changed while moving; left as-is`,
+						// A real problem (the link may now be broken), so log it as an error.
+						console.error(
+							`[shared-vault-utils] ${result.skipped} link(s) in ${notePath} changed while moving; not updated`,
 						);
 					}
 					return result.content;
