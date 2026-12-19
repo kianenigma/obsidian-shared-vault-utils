@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-shared-vault-utils",
-	"version": "0.1.0-beta.1",
+	"version": "0.1.0",
 	"description": "Route attachments of notes in folders you share into an attachment folder inside that shared folder, and move existing ones in.",
 	"main": "main.js",
 	"type": "module",

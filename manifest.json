@@ -1,7 +1,7 @@
 {
 	"id": "shared-vault-utils",
 	"name": "Shared Vault Utils",
-	"version": "0.1.0-beta.1",
+	"version": "0.1.0",
 	"minAppVersion": "1.5.7",
 	"description": "Route attachments of notes in folders you share into an attachment folder inside that shared folder, and move existing ones in.",
 	"author": "Kian Paimani",
