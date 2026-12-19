@@ -52,7 +52,7 @@ asking those resolvers.
 - **Register `vault.on("create")` inside `onLayoutReady`.** Obsidian emits
   `create` for every existing file while the vault loads.
 - **Never touch a peer's folder.** Folders under the shared tree named
-  `{someone}_{same-suffix}` (e.g. `alice_attachments`) belong to the other
+  `{same-base}_{someone}` (e.g. `attachments_alice`, or the older `alice_attachments`) belong to the other
   person: excluded from Migrate and the safety net.
 - **Never treat `.canvas` / `.base` as attachments.**
 - **Move with `vault.rename` + our own offset-based link edits**, not
@@ -68,10 +68,10 @@ Verify with Obsidian CLI from `test-vault/`:
 ```bash
 obsidian open path="Shared/Family/Trip.md"
 obsidian eval code="(async()=>{const n=app.vault.getAbstractFileByPath('Shared/Family/Trip.md'); return app.vault.getAvailablePathForAttachments('Pasted image','png',n)})()"
-# expect: Shared/Family/vkphomeagent_attachments/Pasted image.png
+# expect: Shared/Family/attachments_vkphomeagent/Pasted image.png
 
 obsidian eval code="(async()=>{const b=new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,2,0,0,0,144,119,83,222,0,0,0,12,73,68,65,84,8,215,99,248,207,192,0,0,0,3,0,1,0,5,254,212,239,0,0,0,0,73,69,78,68,174,66,96,130]).buffer; await app.workspace.getLeaf(false).openFile(app.vault.getAbstractFileByPath('Shared/Family/Trip.md')); return (await app.saveAttachment('cli-save','png',b)).path})()"
-# expect: Shared/Family/vkphomeagent_attachments/cli-save.png
+# expect: Shared/Family/attachments_vkphomeagent/cli-save.png
 ```
 
 ## User journeys
@@ -81,8 +81,8 @@ obsidian eval code="(async()=>{const b=new Uint8Array([137,80,78,71,13,10,26,10,
 1. Settings → Shared Vault Utils → **Add folder**.
 2. Pick an existing vault folder (fuzzy suggest).
 3. Default inner attachment name =
-   `{os-username}_{vault-attachment-folder-basename}`  
-   e.g. vault setting `/attachments` → `vkphomeagent_attachments`.
+   `{vault-attachment-folder-basename}_{os-username}`  
+   e.g. vault setting `/attachments` → `attachments_vkphomeagent`.
 4. User can edit the inner name afterward.
 5. After add, if migratable attachments exist, show a Notice pointing at Migrate.
 
@@ -174,7 +174,7 @@ test-vault/
     Family/                    # configured as shared
       Trip.md
       local-orphan.png         # beside the note → Migrate / create-net demo
-      vkphomeagent_attachments/
+      attachments_vkphomeagent/
 ```
 
 Always keep **at least one attachment in the non-shared default folder** so the

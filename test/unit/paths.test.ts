@@ -42,14 +42,14 @@ describe("isPathInsideFolder", () => {
 
 describe("matchSharedFolder", () => {
 	const rules = [
-		{ folderPath: "Shared", attachmentFolder: "a_attachments" },
-		{ folderPath: "Shared/Family", attachmentFolder: "b_attachments" },
+		{ folderPath: "Shared", attachmentFolder: "attachments_a" },
+		{ folderPath: "Shared/Family", attachmentFolder: "attachments_b" },
 	];
 
 	it("picks the longest matching rule", () => {
 		const hit = matchSharedFolder("Shared/Family/trip.md", rules);
 		expect(hit?.folderPath).toBe("Shared/Family");
-		expect(hit?.attachmentFolder).toBe("b_attachments");
+		expect(hit?.attachmentFolder).toBe("attachments_b");
 	});
 
 	it("returns null outside shared folders", () => {
@@ -58,16 +58,16 @@ describe("matchSharedFolder", () => {
 });
 
 describe("default attachment folder naming", () => {
-	it("uses the vault attachment basename with username prefix", () => {
+	it("uses the vault attachment basename with a username suffix", () => {
 		expect(vaultAttachmentFolderBasename("/attachments")).toBe("attachments");
 		expect(vaultAttachmentFolderBasename("./assets")).toBe("assets");
 		expect(defaultAttachmentFolderName("vkphomeagent", "/attachments")).toBe(
-			"vkphomeagent_attachments",
+			"attachments_vkphomeagent",
 		);
 	});
 
 	it("falls back when the vault uses same-folder attachments", () => {
-		expect(defaultAttachmentFolderName("alice", "./")).toBe("alice_attachments");
+		expect(defaultAttachmentFolderName("alice", "./")).toBe("attachments_alice");
 	});
 });
 
@@ -90,31 +90,31 @@ describe("attachmentFolderAbsolute", () => {
 		expect(
 			attachmentFolderAbsolute({
 				folderPath: "Shared/Family",
-				attachmentFolder: "vkphomeagent_attachments",
+				attachmentFolder: "attachments_vkphomeagent",
 			}),
-		).toBe("Shared/Family/vkphomeagent_attachments");
+		).toBe("Shared/Family/attachments_vkphomeagent");
 	});
 });
 
 describe("uniquePathInFolder", () => {
 	it("dedupes with a numeric suffix", () => {
 		const existing = [
-			"Shared/Family/vkphomeagent_attachments/Pasted image.png",
+			"Shared/Family/attachments_vkphomeagent/Pasted image.png",
 		];
 		expect(
 			uniquePathInFolder(
-				"Shared/Family/vkphomeagent_attachments",
+				"Shared/Family/attachments_vkphomeagent",
 				"Pasted image.png",
 				existing,
 			),
-		).toBe("Shared/Family/vkphomeagent_attachments/Pasted image 1.png");
+		).toBe("Shared/Family/attachments_vkphomeagent/Pasted image 1.png");
 	});
 });
 
 describe("isMigratableAttachment / shouldMigrateAttachment", () => {
 	const rule = {
 		folderPath: "Shared/Family",
-		attachmentFolder: "vkphomeagent_attachments",
+		attachmentFolder: "attachments_vkphomeagent",
 	};
 
 	it("includes images sitting beside notes", () => {
@@ -124,7 +124,7 @@ describe("isMigratableAttachment / shouldMigrateAttachment", () => {
 	it("skips files already in the attachment folder", () => {
 		expect(
 			isMigratableAttachment(
-				"Shared/Family/vkphomeagent_attachments/photo.png",
+				"Shared/Family/attachments_vkphomeagent/photo.png",
 				rule,
 			),
 		).toBe(false);
@@ -146,7 +146,7 @@ describe("isMigratableAttachment / shouldMigrateAttachment", () => {
 	it("detects files inside the shared inner folder for merge-back", () => {
 		expect(
 			isSharedInnerAttachment(
-				"Shared/Family/vkphomeagent_attachments/beach.png",
+				"Shared/Family/attachments_vkphomeagent/beach.png",
 				rule,
 			),
 		).toBe(true);
@@ -164,23 +164,31 @@ describe("isAttachmentExtension", () => {
 	});
 
 	it("never migrates a canvas sitting in the shared folder", () => {
-		const rule = { folderPath: "Shared/Family", attachmentFolder: "kian_attachments" };
+		const rule = { folderPath: "Shared/Family", attachmentFolder: "attachments_kian" };
 		expect(isMigratableAttachment("Shared/Family/Board.canvas", rule)).toBe(false);
 	});
 });
 
 describe("peer attachment folders", () => {
-	const rule = { folderPath: "Shared/Family", attachmentFolder: "kian_attachments" };
+	const rule = { folderPath: "Shared/Family", attachmentFolder: "attachments_kian" };
 
-	it("recognizes another person's {user}_{base} folder", () => {
-		expect(isPeerAttachmentFolderName("alice_attachments", rule)).toBe(true);
-		expect(isPeerAttachmentFolderName("kian_attachments", rule)).toBe(false);
+	it("recognizes another person's {base}_{user} folder", () => {
+		expect(isPeerAttachmentFolderName("attachments_alice", rule)).toBe(true);
+		expect(isPeerAttachmentFolderName("attachments_kian", rule)).toBe(false);
 		expect(isPeerAttachmentFolderName("attachments", rule)).toBe(false);
 		expect(isPeerAttachmentFolderName("Photos", rule)).toBe(false);
 	});
 
+	it("still recognizes peers on the older {user}_{base} naming", () => {
+		expect(isPeerAttachmentFolderName("alice_attachments", rule)).toBe(true);
+		const legacy = { folderPath: "Shared/Family", attachmentFolder: "kian_attachments" };
+		expect(isPeerAttachmentFolderName("alice_attachments", legacy)).toBe(true);
+		expect(isPeerAttachmentFolderName("attachments_alice", legacy)).toBe(true);
+		expect(isPeerAttachmentFolderName("kian_attachments", legacy)).toBe(false);
+	});
+
 	it("never migrates files out of a peer's folder", () => {
-		const peerFile = "Shared/Family/alice_attachments/sunset.png";
+		const peerFile = "Shared/Family/attachments_alice/sunset.png";
 		expect(isInsidePeerAttachmentFolder(peerFile, rule)).toBe(true);
 		expect(isMigratableAttachment(peerFile, rule)).toBe(false);
 		// Even when one of my shared notes embeds it.
@@ -189,9 +197,9 @@ describe("peer attachment folders", () => {
 });
 
 describe("nested and sibling shared folders", () => {
-	const outer = { folderPath: "Shared", attachmentFolder: "kian_attachments" };
-	const inner = { folderPath: "Shared/Family", attachmentFolder: "kian_attachments" };
-	const work = { folderPath: "Work", attachmentFolder: "kian_attachments" };
+	const outer = { folderPath: "Shared", attachmentFolder: "attachments_kian" };
+	const inner = { folderPath: "Shared/Family", attachmentFolder: "attachments_kian" };
+	const work = { folderPath: "Work", attachmentFolder: "attachments_kian" };
 	const rules = [outer, inner, work];
 
 	it("leaves a nested shared folder's files to that folder's rule", () => {
@@ -209,8 +217,8 @@ describe("nested and sibling shared folders", () => {
 });
 
 describe("ruleForLinkedNewAttachment (create safety net)", () => {
-	const family = { folderPath: "Shared/Family", attachmentFolder: "kian_attachments" };
-	const work = { folderPath: "Work", attachmentFolder: "kian_attachments" };
+	const family = { folderPath: "Shared/Family", attachmentFolder: "attachments_kian" };
+	const work = { folderPath: "Work", attachmentFolder: "attachments_kian" };
 	const rules = [family, work];
 
 	it("relocates a new vault-default file once a shared note links it", () => {
@@ -233,7 +241,7 @@ describe("ruleForLinkedNewAttachment (create safety net)", () => {
 	it("ignores files already inside a shared tree (peer files, explorer drops)", () => {
 		expect(
 			ruleForLinkedNewAttachment(
-				"Shared/Family/alice_attachments/x.png",
+				"Shared/Family/attachments_alice/x.png",
 				["Shared/Family/Trip.md"],
 				rules,
 			),

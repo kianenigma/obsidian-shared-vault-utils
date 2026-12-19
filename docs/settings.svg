@@ -23,9 +23,9 @@
   <text x="224" y="240" fill="#dadada" font-family="-apple-system,sans-serif" font-size="15" font-weight="600">Shared/Family</text>
   <line x1="224" y1="256" x2="776" y2="256" stroke="#333"/>
   <text x="224" y="286" fill="#dadada" font-family="-apple-system,sans-serif" font-size="14" font-weight="600">Attachment folder</text>
-  <text x="224" y="306" fill="#999" font-family="-apple-system,sans-serif" font-size="12">Relative to the shared folder. Default: vkphomeagent_attachments</text>
+  <text x="224" y="306" fill="#999" font-family="-apple-system,sans-serif" font-size="12">Relative to the shared folder. Default: attachments_vkphomeagent</text>
   <rect x="520" y="274" width="240" height="28" rx="5" fill="#141414" stroke="#333"/>
-  <text x="532" y="293" fill="#dadada" font-family="ui-monospace,Menlo,monospace" font-size="12">vkphomeagent_attachments</text>
+  <text x="532" y="293" fill="#dadada" font-family="ui-monospace,Menlo,monospace" font-size="12">attachments_vkphomeagent</text>
   <line x1="224" y1="330" x2="776" y2="330" stroke="#333"/>
   <text x="224" y="360" fill="#dadada" font-family="-apple-system,sans-serif" font-size="14" font-weight="600">Existing attachments</text>
   <foreignObject x="224" y="368" width="300" height="40">

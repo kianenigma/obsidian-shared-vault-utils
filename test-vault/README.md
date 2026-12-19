@@ -13,4 +13,4 @@ Used by manual QA and `npm run test:e2e`.
 | `Private/Solo.md` | Outside shared folders; uses vault default attachment path |
 
 Vault attachment setting: `attachments`.
-Plugin data preconfigures `Shared/Family` → `vkphomeagent_attachments`.
+Plugin data preconfigures `Shared/Family` → `attachments_vkphomeagent`.

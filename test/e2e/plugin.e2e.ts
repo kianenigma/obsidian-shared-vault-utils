@@ -18,7 +18,7 @@ describe("shared-vault-utils plugin end-to-end", function () {
 			plugin.settings.sharedFolders = [
 				{
 					folderPath: "Shared/Family",
-					attachmentFolder: "vkphomeagent_attachments",
+					attachmentFolder: "attachments_vkphomeagent",
 				},
 			];
 			await plugin.saveSettings();
@@ -32,7 +32,7 @@ describe("shared-vault-utils plugin end-to-end", function () {
 				"Shared/Family/Trip.md",
 			);
 		});
-		expect(viaFileManager).toBe("Shared/Family/vkphomeagent_attachments/drop.png");
+		expect(viaFileManager).toBe("Shared/Family/attachments_vkphomeagent/drop.png");
 	});
 
 	it("routes vault.getAvailablePathForAttachments (paste/saveAttachment path)", async function () {
@@ -46,7 +46,7 @@ describe("shared-vault-utils plugin end-to-end", function () {
 			);
 		});
 		expect(path).toBe(
-			"Shared/Family/vkphomeagent_attachments/cli-paste-probe.png",
+			"Shared/Family/attachments_vkphomeagent/cli-paste-probe.png",
 		);
 	});
 
@@ -81,7 +81,7 @@ describe("shared-vault-utils plugin end-to-end", function () {
 			return created.path;
 		});
 		expect(path).toBe(
-			"Shared/Family/vkphomeagent_attachments/e2e-save-attachment.png",
+			"Shared/Family/attachments_vkphomeagent/e2e-save-attachment.png",
 		);
 	});
 
@@ -105,7 +105,7 @@ describe("shared-vault-utils plugin end-to-end", function () {
 			await new Promise((r) => setTimeout(r, 1500));
 			return {
 				relocated: !!app.vault.getAbstractFileByPath(
-					"Shared/Family/vkphomeagent_attachments/e2e-bypass.png",
+					"Shared/Family/attachments_vkphomeagent/e2e-bypass.png",
 				),
 				stillGlobal: !!app.vault.getAbstractFileByPath("attachments/e2e-bypass.png"),
 			};
@@ -163,17 +163,17 @@ describe("shared-vault-utils plugin end-to-end", function () {
 			const plugin = (app as any).plugins.plugins["shared-vault-utils"];
 			const before = plugin.countMigratableAttachments({
 				folderPath: "Shared/Family",
-				attachmentFolder: "vkphomeagent_attachments",
+				attachmentFolder: "attachments_vkphomeagent",
 			});
 			const migrated = await plugin.migrateAttachments({
 				folderPath: "Shared/Family",
-				attachmentFolder: "vkphomeagent_attachments",
+				attachmentFolder: "attachments_vkphomeagent",
 			});
 			const note = app.vault.getAbstractFileByPath("Shared/Family/Trip.md");
 			const body =
 				note && "extension" in note ? await app.vault.read(note as any) : null;
 			const movedExists = !!app.vault.getAbstractFileByPath(
-				"Shared/Family/vkphomeagent_attachments/beach.png",
+				"Shared/Family/attachments_vkphomeagent/beach.png",
 			);
 			const oldGone = !app.vault.getAbstractFileByPath("Shared/Family/beach.png");
 			const globalGone = !app.vault.getAbstractFileByPath("attachments/beach.png");
@@ -194,7 +194,7 @@ describe("shared-vault-utils plugin end-to-end", function () {
 			await plugin.migrateAttachments(rule, ["attachments/beach.png"]);
 			await new Promise((r) => setTimeout(r, 500));
 			const inner = !!app.vault.getAbstractFileByPath(
-				"Shared/Family/vkphomeagent_attachments/beach.png",
+				"Shared/Family/attachments_vkphomeagent/beach.png",
 			);
 			const res = await plugin.mergeAttachmentsBack(rule);
 			await new Promise((r) => setTimeout(r, 500));

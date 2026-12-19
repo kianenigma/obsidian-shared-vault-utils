@@ -143,8 +143,8 @@ export function resolveVaultDefaultAttachmentFolder(
 }
 
 /**
- * Default inner attachment folder: OS username + "_" + vault attachment basename.
- * Example: user `vkphomeagent`, vault setting `/attachments` → `vkphomeagent_attachments`.
+ * Default inner attachment folder: vault attachment basename + "_" + OS username.
+ * Example: user `vkphomeagent`, vault setting `/attachments` → `attachments_vkphomeagent`.
  */
 export function defaultAttachmentFolderName(
 	username: string,
@@ -154,7 +154,7 @@ export function defaultAttachmentFolderName(
 	const base = sanitizePathSegment(
 		vaultAttachmentFolderBasename(vaultAttachmentFolderPath),
 	);
-	return `${user}_${base}`;
+	return `${base}_${user}`;
 }
 
 /** Strip characters that are illegal in a single path segment. */
@@ -241,24 +241,34 @@ function hasAttachmentExtension(filePath: string): boolean {
 
 /**
  * True when a folder name looks like *another person's* inner attachment
- * folder, following the same `{user}_{base}` convention this plugin uses.
+ * folder: same shape as mine (`{base}_{user}`), different user.
  *
- * Example: my folder is `kian_attachments` → `alice_attachments` is a peer
+ * Example: my folder is `attachments_kian` → `attachments_alice` is a peer
  * folder. Peers' files must never be pulled into my folder: they are already
  * shared, and moving them would break the other person's vault layout.
+ *
+ * The older `{user}_{base}` naming (`alice_attachments`) is recognized too, so
+ * a peer on an earlier version, or a mix of both, stays protected.
  */
 export function isPeerAttachmentFolderName(
 	segment: string,
 	rule: SharedFolderRule,
 ): boolean {
 	const inner = normalizeFolderPath(rule.attachmentFolder);
-	const mine = inner.slice(inner.lastIndexOf("/") + 1);
-	if (!segment || segment === mine) return false;
-	const underscore = mine.indexOf("_");
-	const suffix = (underscore >= 0 ? mine.slice(underscore + 1) : mine).toLowerCase();
-	if (!suffix) return false;
+	const mine = inner.slice(inner.lastIndexOf("/") + 1).toLowerCase();
 	const s = segment.toLowerCase();
-	return s.length > suffix.length + 1 && s.endsWith(`_${suffix}`);
+	if (!s || s === mine) return false;
+	const first = mine.indexOf("_");
+	if (first < 0) return false;
+	// Either end of my name may be the shared base (`attachments`).
+	const bases = new Set([mine.slice(0, first), mine.slice(mine.lastIndexOf("_") + 1)]);
+	for (const base of bases) {
+		if (!base) continue;
+		if (s.length > base.length + 1 && (s.startsWith(`${base}_`) || s.endsWith(`_${base}`))) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /** True when `filePath` sits inside a peer attachment folder of the rule's tree. */

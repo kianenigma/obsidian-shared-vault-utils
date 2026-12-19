@@ -11,7 +11,7 @@ import {
 
 const rule = {
 	folderPath: "Shared/Family",
-	attachmentFolder: "vkphomeagent_attachments",
+	attachmentFolder: "attachments_vkphomeagent",
 };
 
 describe("planMigration", () => {
@@ -21,7 +21,7 @@ describe("planMigration", () => {
 				"Shared/Family/note.md",
 				"Shared/Family/old.png",
 				"Shared/Family/docs/scan.pdf",
-				"Shared/Family/vkphomeagent_attachments/keep.png",
+				"Shared/Family/attachments_vkphomeagent/keep.png",
 				"Private/ignore.png",
 			],
 			rule,
@@ -31,11 +31,11 @@ describe("planMigration", () => {
 		expect(plan.moves).toEqual([
 			{
 				from: "Shared/Family/docs/scan.pdf",
-				to: "Shared/Family/vkphomeagent_attachments/scan.pdf",
+				to: "Shared/Family/attachments_vkphomeagent/scan.pdf",
 			},
 			{
 				from: "Shared/Family/old.png",
-				to: "Shared/Family/vkphomeagent_attachments/old.png",
+				to: "Shared/Family/attachments_vkphomeagent/old.png",
 			},
 		]);
 	});
@@ -53,7 +53,7 @@ describe("planMigration", () => {
 		expect(plan.moves).toEqual([
 			{
 				from: "attachments/beach.png",
-				to: "Shared/Family/vkphomeagent_attachments/beach.png",
+				to: "Shared/Family/attachments_vkphomeagent/beach.png",
 			},
 		]);
 	});
@@ -62,14 +62,14 @@ describe("planMigration", () => {
 		const plan = planMigration(
 			[
 				"Shared/Family/old.png",
-				"Shared/Family/vkphomeagent_attachments/old.png",
+				"Shared/Family/attachments_vkphomeagent/old.png",
 			],
 			rule,
 		);
 		expect(plan.moves).toEqual([
 			{
 				from: "Shared/Family/old.png",
-				to: "Shared/Family/vkphomeagent_attachments/old 1.png",
+				to: "Shared/Family/attachments_vkphomeagent/old 1.png",
 			},
 		]);
 	});
@@ -80,7 +80,7 @@ describe("planMergeBack", () => {
 		const plan = planMergeBack(
 			[
 				"Shared/Family/Trip.md",
-				"Shared/Family/vkphomeagent_attachments/beach.png",
+				"Shared/Family/attachments_vkphomeagent/beach.png",
 				"attachments/keep.png",
 			],
 			rule,
@@ -88,7 +88,7 @@ describe("planMergeBack", () => {
 		);
 		expect(plan.moves).toEqual([
 			{
-				from: "Shared/Family/vkphomeagent_attachments/beach.png",
+				from: "Shared/Family/attachments_vkphomeagent/beach.png",
 				to: "attachments/beach.png",
 			},
 		]);
@@ -158,7 +158,7 @@ describe("groupMigratableAttachments", () => {
 			[
 				...paths,
 				"Shared/Family/Trip.md",
-				"Shared/Family/vkphomeagent_attachments/keep.png",
+				"Shared/Family/attachments_vkphomeagent/keep.png",
 			],
 			rule,
 			paths,
@@ -184,17 +184,17 @@ describe("applyLinkEdits", () => {
 				start: first,
 				end: first + "![x](../../attachments/a.png)".length,
 				original: "![x](../../attachments/a.png)",
-				replacement: "![x](kian_attachments/a.png)",
+				replacement: "![x](attachments_kian/a.png)",
 			},
 			{
 				start: second,
 				end: second + "![[a.png|200]]".length,
 				original: "![[a.png|200]]",
-				replacement: "![[kian_attachments/a.png|200]]",
+				replacement: "![[attachments_kian/a.png|200]]",
 			},
 		]);
 		expect(out.content).toBe(
-			"See ![x](kian_attachments/a.png) and ![[kian_attachments/a.png|200]].",
+			"See ![x](attachments_kian/a.png) and ![[attachments_kian/a.png|200]].",
 		);
 		expect(out.applied).toBe(2);
 	});

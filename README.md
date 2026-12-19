@@ -12,14 +12,14 @@ should land *inside* that shared tree — not in your private vault-wide
 attachment folder.
 
 <p align="center">
-  <img src="docs/settings-ui.png" alt="Plugin settings: the Shared/Family card shows the route Shared/Family/vkphomeagent_attachments/ with the inner folder editable in place, and a strip listing attachments still outside the shared folder" width="720">
+  <img src="docs/settings-ui.png" alt="Plugin settings: the Shared/Family card shows the route Shared/Family/attachments_vkphomeagent/ with the inner folder editable in place, and a strip listing attachments still outside the shared folder" width="720">
 </p>
 
 - **Shared folders in settings.** Add any vault folder that another person can
   see.
 - **Per-folder attachment path.** Defaults to
-  `{os-username}_{vault-attachment-folder}` inside the shared folder (for
-  example `vkphomeagent_attachments`).
+  `{vault-attachment-folder}_{os-username}` inside the shared folder (for
+  example `attachments_vkphomeagent`).
 - **Cheap routing.** Covers paste, editor drag-drop, `app.saveAttachment` and
   the public FileManager helper. A safety net catches files written by other
   tools, but only once a shared note links them, so private attachments that
@@ -29,7 +29,7 @@ attachment folder.
   vault-default attachments linked from shared notes. Pick which to move in a
   note-grouped list (fast with thousands of files); links are updated without
   Obsidian's per-file "Update links?" prompt. The other person's own
-  `{name}_attachments` folder is never touched.
+  `attachments_{name}` folder is never touched.
 - **Unshare with merge-back.** Stopping sharing can move the inner attachments
   back to wherever Obsidian's own setting would put them.
 
@@ -45,7 +45,7 @@ attachment folder.
 
 | Before | After |
 |:---:|:---:|
-| ![Attachment beside the note in the shared folder](docs/before.png) | ![Attachment moved under vkphomeagent_attachments with updated wikilink](docs/after.png) |
+| ![Attachment beside the note in the shared folder](docs/before.png) | ![Attachment moved under attachments_vkphomeagent with updated wikilink](docs/after.png) |
 
 <p align="center">
   <img src="docs/settings-list-modal.png" alt="Review and move picker: attachments grouped by the note that links them, with checkboxes, a filter, and a Move N files button" width="720">
@@ -113,7 +113,7 @@ interface**), from `test-vault/`:
 obsidian plugins:restrict off
 obsidian plugin:reload id=shared-vault-utils
 obsidian eval code="app.fileManager.getAvailablePathForAttachment('x.png','Shared/Family/Trip.md').then(p=>p)"
-# → Shared/Family/vkphomeagent_attachments/x.png
+# → Shared/Family/attachments_vkphomeagent/x.png
 obsidian eval code="app.fileManager.getAvailablePathForAttachment('x.png','Private/Solo.md').then(p=>p)"
 # → attachments/x.png
 ```
